@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Demo only (not in the package): a private object for showing and checking Access Explainer.</description>
+    <enableActivities>false</enableActivities>
+    <enableReports>false</enableReports>
+    <enableSearch>true</enableSearch>
+    <externalSharingModel>Private</externalSharingModel>
+    <label>Demo Project</label>
+    <nameField>
+        <label>Project Name</label>
+        <type>Text</type>
+    </nameField>
+    <pluralLabel>Demo Projects</pluralLabel>
+    <sharingModel>Private</sharingModel>
+</CustomObject>

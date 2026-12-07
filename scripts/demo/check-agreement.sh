@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Compares Access Explainer with Salesforce for every demo user and Demo Project, and prints a
+# table: R/E/D = can read/edit/delete (Salesforce's verdict), Budget = field-level security,
+# and whether the engine's reasons agree. Usage: scripts/demo/check-agreement.sh [target-org]
+set -euo pipefail
+org="${1:-ae-dev}"
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+printf '%-12s %-24s %-6s %-7s %s\n' "User" "Project" "Access" "Budget" "Engine vs Salesforce"
+total=0
+agreed=0
+for user in Maya Arjun Priya Rahul ADMIN; do
+  sed "s/{{FIRST_NAME}}/$user/" "$here/check-agreement.apex" > "$tmp/check.apex"
+  sf apex run --file "$tmp/check.apex" --target-org "$org" 2>/dev/null | grep 'USER_DEBUG' | sed 's/.*|DEBUG|//' > "$tmp/out.txt"
+  while IFS='~' read -r tag name project access budget result; do
+    printf '%-12s %-24s %-6s %-7s %s\n' "$name" "$project" "$access" "$budget" "$result"
+  done < <(grep '^ROW~' "$tmp/out.txt")
+  read -r a c < <(grep '^SUM~' "$tmp/out.txt" | awk -F'~' '{print $3, $4}')
+  agreed=$((agreed + a))
+  total=$((total + c))
+done
+echo
+echo "Agreement: $agreed of $total verdicts (record Read/Edit/Delete and the Budget field)."

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Demo only: edit the Budget field on Demo Projects.</description>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Demo_Project__c.Budget__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Demo Project Budget Editor</label>
+</PermissionSet>

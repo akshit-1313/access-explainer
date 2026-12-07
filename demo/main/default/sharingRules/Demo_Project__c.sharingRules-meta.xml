@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <sharingCriteriaRules>
+        <fullName>Public_Projects_To_Support</fullName>
+        <accessLevel>Edit</accessLevel>
+        <label>Public projects to Support</label>
+        <sharedTo>
+            <group>Demo_Support_Team</group>
+        </sharedTo>
+        <criteriaItems>
+            <field>Status__c</field>
+            <operation>equals</operation>
+            <value>Public</value>
+        </criteriaItems>
+        <includeRecordsOwnedByAll>true</includeRecordsOwnedByAll>
+    </sharingCriteriaRules>
+    <sharingOwnerRules>
+        <fullName>Rep_Projects_To_Support</fullName>
+        <accessLevel>Read</accessLevel>
+        <label>Rep projects to Support</label>
+        <sharedTo>
+            <group>Demo_Support_Team</group>
+        </sharedTo>
+        <sharedFrom>
+            <role>Demo_Rep</role>
+        </sharedFrom>
+    </sharingOwnerRules>
+</SharingRules>
