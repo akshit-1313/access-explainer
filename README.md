@@ -1,0 +1,164 @@
+# Access Explainer
+
+[![CI](https://github.com/akshit-1313/access-explainer/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/akshit-1313/access-explainer/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+
+_Why can (or can't) this user see this record?_
+
+A free, open-source Salesforce tool that answers the question admins debug every day. Pick a user
+and a record, optionally a field, and it shows whether the user can read, edit and delete it, and
+**every reason why**: ownership, the org-wide default, the role hierarchy, sharing rules, manual
+shares, queues, Account sharing, parent records, permission sets, profiles and field-level
+security. Ask it from a record page, from its own tab, or in plain English through Agentforce.
+
+> [!NOTE]
+> **Status: v0.1.0 released** as an unlocked package. The API may still change before 1.0.
+
+![Access Explainer explaining why Priya can read a private project through a sharing rule, but can't edit or delete it](docs/images/access-explainer.png)
+
+## Why
+
+Salesforce answers _whether_ a user has access (the Sharing Hierarchy button, `UserRecordAccess`),
+but not _why_. Finding out means checking the owner, the role tree, every sharing rule, group and
+queue membership, and every permission set, by hand. Commercial tools do this; the free one, Who
+Sees What, is closed source.
+
+## Honest by design
+
+Access Explainer never decides the answer itself. Every verdict it shows is Salesforce's own
+(`UserRecordAccess` for records, `UserFieldAccess` for fields). The engine works out the reasons
+separately and compares: if they add up to Salesforce's verdict, the explanation is complete; if
+not, it says so (for example, access through a territory it doesn't read yet) instead of inventing
+a reason. See [ADR 001](docs/adr/001-salesforce-verdict-is-the-answer.md).
+
+That comparison is also how it's tested. In the [demo org](docs/demo.md), with real sharing rules,
+a queue, a manual share, a role hierarchy and View All, the engine agrees with Salesforce on
+**100 of 100** verdicts:
+
+```text
+User         Project                  Access Budget  Engine vs Salesforce
+Arjun Demo   Maya - strategy          R--    read    agrees     (View All permission set)
+Priya Demo   Rahul - private roadmap  R--    read    agrees     (owner-based sharing rule)
+Priya Demo   Rahul - public launch    RE-    read    agrees     (criteria-based sharing rule)
+Priya Demo   Review backlog           RED    read    agrees     (member of the owning queue)
+Rahul Demo   Arjun - shared plan      R--    edit    agrees     (manual share)
+Maya Demo    Rahul - public launch    RED    read    agrees     (role hierarchy, above the owner)
+...
+Agreement: 100 of 100 verdicts (record Read/Edit/Delete and the Budget field).
+```
+
+## What it explains
+
+Record access needs two layers to agree: **object permissions** (may this user read, edit or delete
+this kind of record at all?) and **sharing** (does this record reach them?).
+
+| Layer              | Explained in v0.1                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                |
+| System permissions | View All Data, Modify All Data                                                                                      |
+| Ownership          | Owner, queue owner (with how the user is in the queue)                                                              |
+| Org-wide default   | Private, Public Read Only, Public Read/Write, Controlled by Parent                                                  |
+| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                             |
+| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                   |
+| Groups             | Public groups (nested), roles, roles and subordinates, queues, All Internal Users                                   |
+| Parent records     | Contacts controlled by their Account, master-detail children, Account sharing for Cases, Contacts and Opportunities |
+| Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit                   |
+
+Every reason names its source, for example _"A sharing rule gives the public group Demo Support
+Team Read access, and Priya Demo is in it (a direct member)"_ or _"Edit permission on Case comes from
+profile Standard User"_. When access is denied, it names what's missing instead.
+
+## Install
+
+Install the unlocked package, v0.1.0, from
+[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000e5SPYAY)
+(use `test.salesforce.com` in place of `login.salesforce.com` for a sandbox), or with the CLI:
+
+```sh
+sf package install --package 04tNS000000e5SPYAY --target-org <your-org> --wait 15
+sf org assign permset --name Access_Explainer_User --target-org <your-org>
+```
+
+Then open the **Access Explainer** tab from the App Launcher. The package holds `force-app` only;
+the demo org metadata in `demo/` is not part of it. [docs/releasing.md](docs/releasing.md)
+describes how versions are built.
+
+## Use it
+
+Assign the **Access Explainer User** permission set to the people who should use it. It shows the
+org's sharing design, so give it to admins and support leads, not everyone.
+
+- **Access Explainer tab:** pick any user, paste a record Id, optionally name a field.
+- **Record pages:** in Lightning App Builder, drag the **Access Explainer** component onto any
+  record page; pick a user and, optionally, one of the record's fields.
+- **Agentforce:** add the **Explain Record Access** action to an agent topic and ask _"Why can't
+  Priya edit case 00001042?"_. See [docs/agentforce.md](docs/agentforce.md).
+- **Flow and Apex:** the same action works in Flow. From Apex:
+
+  ```apex
+  RecordAccessExplanation explanation = RecordAccessExplainerService.explain(userId, recordId, 'Industry');
+  String text = RecordAccessNarrator.narrate(explanation);
+  ```
+
+## Security
+
+- Only users with the `Access_Explainer_User` custom permission can run an explanation; the
+  permission set grants it.
+- The analysis runs in system mode, because it has to read other users' sharing; every such query
+  says `WITH SYSTEM_MODE`.
+- Reasons never contain record names. The record's own name is read as the viewer, so someone who
+  can't see the record sees only its Id.
+- It only reads. Nothing in the package changes data.
+
+See [ADR 003](docs/adr/003-analysis-in-system-mode-behind-a-custom-permission.md) and
+[SECURITY.md](SECURITY.md).
+
+## Not explained yet
+
+These show up as _"Salesforce allows this, but no reason was found"_ (or the reverse), never as a
+wrong reason:
+
+- How a territory assignment was made (territory share rows are named, not traced)
+- Restriction rules and scoping rules
+- Experience Cloud sharing sets and external org-wide defaults
+- Public groups with _Grant Access Using Hierarchies_ (bosses of group members)
+- Custom objects with _Grant Access Using Hierarchies_ turned off
+  ([ADR 007](docs/adr/007-role-hierarchy-assumed-for-custom-objects.md))
+- Transfer access, as its own level
+
+## How it's built
+
+- **Engine:** `RecordAccessExplainer` combines the two layers from `RecordAccessFacts`, an
+  interface with a real implementation (`RecordAccessSoqlFacts`) and an in-memory one for tests
+  ([ADR 002](docs/adr/002-facts-behind-an-interface.md)).
+- **Platform quirks it handles:** standard objects' defaults come from `Organization`, because
+  `EntityDefinition` reports Contact wrongly ([ADR 004](docs/adr/004-org-wide-defaults-from-organization.md));
+  `UserFieldAccess` is looked up by the field's `FieldDefinition` DurableId, because custom fields
+  use Ids there ([ADR 005](docs/adr/005-field-ground-truth-by-durable-id.md)); Public Read/Write
+  objects have no share rows, so ownership comes from `OwnerId`.
+- **Tests:** 65 Apex tests (a scenario matrix against an in-memory org, real-data agreement tests,
+  and security tests), 97% coverage; 17 Jest tests for the components.
+- **CI:** Prettier, LWC Jest and Salesforce Code Analyzer on every push and pull request; Apex tests
+  in a fresh scratch org behind a 90% coverage gate.
+- **Decisions:** [docs/adr](docs/adr/README.md).
+
+## Prior art
+
+- **Who Sees What** (AppExchange): free, read-only, traces the same mechanisms for a user. Closed
+  source.
+- **Salesforce's Sharing Hierarchy and "Why?" buttons**: show who has access, partly why, one
+  record at a time, with no field-level security and no permission-set detail.
+- [PSLab](https://github.com/OumArbani/PSLab): open-source permission analysis.
+- [Salesforce Inspector Reloaded](https://github.com/tprouvot/Salesforce-Inspector-reloaded):
+  developer tool for data and metadata, not access explanations.
+
+What's different here: open source, record and field level in one answer, Salesforce's verdict as
+the ground truth with gaps reported rather than guessed, and a plain-English Agentforce action.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately, as described in
+[SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE)
