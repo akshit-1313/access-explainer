@@ -16,5 +16,9 @@
   "name": "access-explainer",
   "namespace": "",
   "sfdcLoginUrl": "https://login.salesforce.com",
-  "sourceApiVersion": "67.0"
+  "sourceApiVersion": "67.0",
+  "packageAliases": {
+    "access-explainer": "0HoNS0000006b050AA",
+    "access-explainer@0.1.0-1": "04tNS000000e5SPYAY"
+  }
 }
