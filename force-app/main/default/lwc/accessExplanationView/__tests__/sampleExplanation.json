@@ -1,0 +1,58 @@
+{
+  "userId": "005000000000001AAA",
+  "userName": "Priya Viewer",
+  "userIsActive": true,
+  "recordId": "001000000000001AAA",
+  "objectApiName": "Account",
+  "objectLabel": "Account",
+  "recordLabel": "Acme",
+  "ownerName": "Olivia Owner",
+  "orgWideDefault": "Private",
+  "salesforceMaxAccess": "Read",
+  "fullyExplained": true,
+  "levels": [
+    {
+      "name": "Read",
+      "hasAccess": true,
+      "engineHasAccess": true,
+      "status": "EXPLAINED",
+      "reasons": [
+        { "kind": "OBJECT_PERMISSION", "summary": "Read permission on Account comes from profile Standard User." },
+        { "kind": "SHARE", "level": 1, "summary": "A manual share gives Priya Viewer Read access directly." }
+      ],
+      "blockers": []
+    },
+    {
+      "name": "Edit",
+      "hasAccess": false,
+      "engineHasAccess": false,
+      "status": "EXPLAINED",
+      "reasons": [],
+      "blockers": [
+        {
+          "kind": "INSUFFICIENT_SHARING",
+          "level": 1,
+          "summary": "Edit needs Edit sharing access. Sharing gives only Read access."
+        }
+      ]
+    },
+    {
+      "name": "Delete",
+      "hasAccess": false,
+      "engineHasAccess": false,
+      "status": "EXPLAINED",
+      "reasons": [],
+      "blockers": []
+    }
+  ],
+  "field": {
+    "apiName": "Industry",
+    "label": "Industry",
+    "isPermissionable": true,
+    "canRead": true,
+    "canEdit": false,
+    "readSources": ["profile Standard User"],
+    "editSources": [],
+    "status": "EXPLAINED"
+  }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomPermission xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Allows a user to run Access Explainer: see why any user can or can't access any record. Grant it only to people who may see the org's sharing and permission setup, such as admins and support leads.</description>
+    <isLicensed>false</isLicensed>
+    <label>Access Explainer User</label>
+</CustomPermission>

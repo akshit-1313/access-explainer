@@ -1,0 +1,64 @@
+<template>
+  <template lwc:if={hasExplanation}>
+    <div class="slds-text-body_regular">
+      <p class="slds-text-heading_small slds-m-bottom_x-small">{explanation.userName} and {recordText}</p>
+      <dl class="slds-list_horizontal slds-wrap slds-text-body_small slds-m-bottom_small">
+        <dt class="slds-item_label slds-text-color_weak">Owner</dt>
+        <dd class="slds-item_detail">{explanation.ownerName}</dd>
+        <dt class="slds-item_label slds-text-color_weak">Org-wide default</dt>
+        <dd class="slds-item_detail">{explanation.orgWideDefault}</dd>
+        <dt class="slds-item_label slds-text-color_weak">Salesforce's maximum access</dt>
+        <dd class="slds-item_detail">{explanation.salesforceMaxAccess}</dd>
+      </dl>
+
+      <template lwc:if={isInactive}>
+        <p class="slds-text-color_weak slds-m-bottom_small">{explanation.userName} is an inactive user.</p>
+      </template>
+
+      <template lwc:if={isIncomplete}>
+        <div class="slds-notify slds-notify_alert slds-alert_warning slds-m-bottom_small" role="alert">
+          <span class="slds-assistive-text">Warning</span>
+          <p>
+            Some access comes from something Access Explainer doesn't read yet (for example territories or restriction
+            rules). The verdicts are Salesforce's own; the reasons are incomplete.
+          </p>
+        </div>
+      </template>
+
+      <template for:each={levels} for:item="level">
+        <div key={level.key} class="slds-m-bottom_small level">
+          <div class="slds-media slds-media_center">
+            <div class="slds-media__figure">
+              <lightning-icon icon-name={level.iconName} variant={level.iconVariant} size="x-small"></lightning-icon>
+            </div>
+            <div class="slds-media__body">
+              <p class="slds-text-title_bold level-heading">{level.heading}</p>
+            </div>
+          </div>
+          <template lwc:if={level.warning}>
+            <p class="slds-text-color_error slds-m-left_large level-warning">{level.warning}</p>
+          </template>
+          <template lwc:if={level.hasItems}>
+            <p class="slds-text-color_weak slds-m-left_large slds-text-body_small">{level.itemsHeading}</p>
+            <ul class="slds-list_dotted slds-m-left_large">
+              <template for:each={level.items} for:item="item">
+                <li key={item.key} class="level-item">{item.text}</li>
+              </template>
+            </ul>
+          </template>
+        </div>
+      </template>
+
+      <template lwc:if={hasField}>
+        <div class="slds-m-top_medium field">
+          <p class="slds-text-title_bold">{fieldHeading}</p>
+          <ul class="slds-list_dotted">
+            <template for:each={fieldLines} for:item="line">
+              <li key={line.key} class="field-line">{line.text}</li>
+            </template>
+          </ul>
+        </div>
+      </template>
+    </div>
+  </template>
+</template>

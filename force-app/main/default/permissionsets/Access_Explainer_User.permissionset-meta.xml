@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>ExplainRecordAccessAction</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>RecordAccessExplainerController</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Access_Explainer_User</name>
+    </customPermissions>
+    <description>Run Access Explainer: see why any user can or can't access any record or field. It reveals the org's sharing and permission setup, so assign it only to admins and support leads.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Access Explainer User</label>
+    <tabSettings>
+        <tab>Access_Explainer</tab>
+        <visibility>Visible</visibility>
+    </tabSettings>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>ViewRoles</name>
+    </userPermissions>
+    <userPermissions>
+        <enabled>true</enabled>
+        <name>ViewSetup</name>
+    </userPermissions>
+</PermissionSet>

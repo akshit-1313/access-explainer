@@ -1,0 +1,38 @@
+<template>
+  <lightning-card title={cardTitle} icon-name="utility:lock">
+    <div class="slds-p-horizontal_medium">
+      <lightning-record-picker
+        label="User"
+        placeholder="Search users..."
+        object-api-name="User"
+        onchange={handleUserChange}
+      ></lightning-record-picker>
+      <lightning-combobox
+        class="slds-m-top_x-small"
+        label="Field (optional)"
+        value={fieldApiName}
+        options={fieldOptions}
+        onchange={handleFieldChange}
+      ></lightning-combobox>
+      <lightning-button
+        class="slds-m-top_small slds-show"
+        variant="brand"
+        label="Explain access"
+        disabled={cannotExplain}
+        onclick={handleExplain}
+      ></lightning-button>
+
+      <template lwc:if={isLoading}>
+        <lightning-spinner alternative-text="Working out access" size="small"></lightning-spinner>
+      </template>
+      <template lwc:if={error}>
+        <p class="slds-text-color_error slds-m-top_small error">{error}</p>
+      </template>
+      <template lwc:if={explanation}>
+        <div class="slds-m-top_medium">
+          <c-access-explanation-view explanation={explanation}></c-access-explanation-view>
+        </div>
+      </template>
+    </div>
+  </lightning-card>
+</template>
