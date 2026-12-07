@@ -1,0 +1,49 @@
+name: Bug report
+description: Access Explainer gave a wrong or missing reason, or behaves differently from its documentation.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please don't report security problems here; see SECURITY.md.
+        Never paste real user names, record names or org IDs: describe the setup instead.
+  - type: input
+    id: version
+    attributes:
+      label: access-explainer version
+      description: Package version, or the commit SHA if you installed from source.
+      placeholder: "0.1.0 or a1b2c3d"
+    validations:
+      required: true
+  - type: dropdown
+    id: org-type
+    attributes:
+      label: Org type
+      options:
+        - Production
+        - Sandbox
+        - Scratch org
+        - Developer Edition
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Sharing setup
+      description: The object and its org-wide default, how the record is owned, and the roles, groups, sharing rules or permission sets involved.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected explanation
+      description: What access the user really has (Salesforce's own Sharing button or "View Sharing Hierarchy" is a good reference) and why.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual explanation
+      description: What Access Explainer showed instead.
+    validations:
+      required: true

@@ -1,0 +1,29 @@
+{
+  "name": "access-explainer",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Explains why a user can or can't see or edit a Salesforce record or field",
+  "scripts": {
+    "prettier": "prettier --write \"**/*.{cls,trigger,js,html,css,json,md,yml,yaml}\"",
+    "prettier:verify": "prettier --check \"**/*.{cls,trigger,js,html,css,json,md,yml,yaml}\"",
+    "test:unit": "sfdx-lwc-jest",
+    "test:unit:coverage": "sfdx-lwc-jest --coverage",
+    "prepare": "husky || true",
+    "precommit": "lint-staged"
+  },
+  "devDependencies": {
+    "@salesforce/sfdx-lwc-jest": "^8.0.2",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.2",
+    "prettier": "^3.10.1",
+    "prettier-plugin-apex": "^2.4.0"
+  },
+  "lint-staged": {
+    "**/*.{cls,trigger,js,html,css,json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
+  "volta": {
+    "node": "24.21.0"
+  }
+}

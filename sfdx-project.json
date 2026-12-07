@@ -1,0 +1,20 @@
+{
+  "packageDirectories": [
+    {
+      "path": "force-app",
+      "default": true,
+      "package": "access-explainer",
+      "versionName": "v0.1",
+      "versionNumber": "0.1.0.NEXT",
+      "versionDescription": "Explains why a user can or can't see or edit a Salesforce record or field"
+    },
+    {
+      "path": "demo",
+      "default": false
+    }
+  ],
+  "name": "access-explainer",
+  "namespace": "",
+  "sfdcLoginUrl": "https://login.salesforce.com",
+  "sourceApiVersion": "67.0"
+}

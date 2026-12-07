@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a sharing mechanism or behaviour Access Explainer should explain.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Which access question can't you answer today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What the explanation should say, and which Salesforce mechanism it comes from.
+    validations:
+      required: true
