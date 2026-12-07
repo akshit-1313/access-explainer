@@ -1,0 +1,131 @@
+/**
+ * Agentforce (and Flow) action: explains in plain English why a user can or can't access a record.
+ * The label and descriptions below are what the agent's reasoning engine reads to decide when to
+ * call the action and what to pass, so they say exactly what goes in and what comes out.
+ */
+public with sharing class ExplainRecordAccessAction {
+  /** Each explanation costs about 15 SOQL queries; leave headroom for the rest of the transaction. */
+  private static final Integer SOQL_HEADROOM = 20;
+
+  public class Request {
+    @InvocableVariable(
+      label='User'
+      description='The user whose access to explain: their user Id, username, or full name (for example "Priya Sharma").'
+      required=true
+    )
+    public String user;
+
+    @InvocableVariable(label='Record Id' description='The 15- or 18-character Id of the record.' required=true)
+    public String recordId;
+
+    @InvocableVariable(
+      label='Field API Name'
+      description='Optional. The API name of a field on the record, such as Priority or Industry, to also explain field-level access.'
+    )
+    public String fieldApiName;
+  }
+
+  public class Result {
+    @InvocableVariable(
+      label='Explanation'
+      description='Plain-English explanation of whether the user can read, edit and delete the record, and why.'
+    )
+    public String explanation;
+
+    @InvocableVariable(label='Can Read' description='True if Salesforce lets the user read the record.')
+    public Boolean canRead;
+
+    @InvocableVariable(label='Can Edit' description='True if Salesforce lets the user edit the record.')
+    public Boolean canEdit;
+
+    @InvocableVariable(label='Can Delete' description='True if Salesforce lets the user delete the record.')
+    public Boolean canDelete;
+  }
+
+  @InvocableMethod(
+    label='Explain Record Access'
+    description='Explains why a specific user can or cannot read, edit or delete a specific Salesforce record, and optionally see or edit one of its fields. Use it for questions like "Why can\'t Priya see this case?" or "Who gave Rahul edit access to this account?". Covers ownership, org-wide defaults, role hierarchy, sharing rules, manual shares, queues, account sharing, permission sets, profiles and field-level security.'
+    category='Access Explainer'
+  )
+  public static List<Result> explain(List<Request> requests) {
+    List<Result> results = new List<Result>();
+    for (Request request : requests) {
+      results.add(explainOne(request));
+    }
+    return results;
+  }
+
+  private static Result explainOne(Request request) {
+    Result result = new Result();
+    if (Limits.getLimitQueries() - Limits.getQueries() < SOQL_HEADROOM) {
+      result.explanation = 'Too many explanations were requested at once. Ask about fewer records at a time.';
+      return result;
+    }
+    try {
+      Id userId = resolveUser(request.user);
+      Id recordId = Id.valueOf(request.recordId.trim());
+      RecordAccessExplanation explanation = RecordAccessExplainerService.explain(
+        userId,
+        recordId,
+        request.fieldApiName
+      );
+      result.explanation = RecordAccessNarrator.narrate(explanation);
+      result.canRead = explanation.level(RecordAccessExplainer.READ).hasAccess;
+      result.canEdit = explanation.level(RecordAccessExplainer.EDIT).hasAccess;
+      result.canDelete = explanation.level(RecordAccessExplainer.DELETE_LEVEL).hasAccess;
+    } catch (UserLookupException e) {
+      result.explanation = e.getMessage();
+    } catch (RecordAccessExplainerService.AccessExplainerException e) {
+      result.explanation = e.getMessage();
+    } catch (StringException e) {
+      result.explanation = '"' + request.recordId + '" isn\'t a valid record Id.';
+    }
+    return result;
+  }
+
+  private class UserLookupException extends Exception {
+  }
+
+  /** Accepts a user Id, a username, or a full name; refuses ambiguous names instead of guessing. */
+  @TestVisible
+  private static Id resolveUser(String userText) {
+    String value = userText == null ? '' : userText.trim();
+    if (value.length() == 15 || value.length() == 18) {
+      try {
+        Id candidate = Id.valueOf(value);
+        if (candidate.getSObjectType() == Schema.User.SObjectType) {
+          return candidate;
+        }
+      } catch (StringException e) {
+        // Not an Id; try it as a name below.
+        System.debug(LoggingLevel.FINEST, 'Not a user Id: ' + e.getMessage());
+      }
+    }
+    List<User> matches = [
+      SELECT Id, Name, Username
+      FROM User
+      WHERE (Username = :value OR Name = :value) AND IsActive = TRUE
+      WITH USER_MODE
+      LIMIT 5
+    ];
+    if (matches.isEmpty()) {
+      throw new UserLookupException(
+        'No active user is called "' + value + '". Use their full name, username or user Id.'
+      );
+    }
+    if (matches.size() > 1) {
+      List<String> usernames = new List<String>();
+      for (User match : matches) {
+        usernames.add(match.Username);
+      }
+      throw new UserLookupException(
+        'More than one active user matches "' +
+          value +
+          '": ' +
+          String.join(usernames, ', ') +
+          '. Which one do you mean?'
+      );
+    }
+    return matches[0].Id;
+  }
+}
