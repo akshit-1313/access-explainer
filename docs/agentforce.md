@@ -8,33 +8,64 @@ support lead can ask an agent questions like:
 - "Who gave Rahul access to this account?" (with the record open)
 - "Can Arjun see the Budget field on project a01…?"
 
-The action's label and descriptions tell the agent when to call it and what to pass: a user (Id,
-username or full name), a record Id, and optionally a field API name. It refuses ambiguous names
-instead of guessing, and needs the same `Access_Explainer_User` permission set as the UI.
+The action takes a user (Id, username or full name), a record Id and, optionally, a field API name.
+It refuses ambiguous names instead of guessing, and says when reasons are incomplete.
 
-## Set it up
+## The agent's user needs its own permission set
 
-You need an org with Agentforce, such as the free
-[Developer Edition with Agentforce](https://developer.salesforce.com/signup). Setup labels below are
-as of Winter '27; if a screen differs, follow its own wording.
+An agent runs its actions as its **agent user**, a user with the _Einstein Agent_ licence. That
+licence can't have _View Setup and Configuration_, so the **Access Explainer User** permission set
+can't be assigned to it (Salesforce rejects the assignment). Assign **Access Explainer Agent
+Runner** instead: it grants only the custom permission and the action's Apex class. See
+[ADR 008](adr/008-agent-user-permission-set.md).
 
-1. Install the package and assign **Access Explainer User** to yourself and to the agent's running
-   user (for an employee agent, the people who use it).
-2. **Setup > Agentforce Assets > Topics > New Topic.** Name it `Record access questions`, with
-   the classification description _"Questions about why a user can or can't see, edit or delete a
+This was checked on 2026-12-08 in an Agentforce-enabled scratch org: running as an Einstein Agent
+user with only that permission set, the action returned the same explanation as the UI. Because the
+agent user usually can't read the records it explains, answers show record Ids instead of names
+(ADR 003).
+
+## Option 1: Agent Script (Agentforce DX)
+
+`agent/` holds an authoring bundle, `Access_Explainer_Agent`, with a **Record Access** subagent
+wired to the action. It compiles: `sf agent validate authoring-bundle` passed against Salesforce's
+compiler.
+
+1. Install the package. Assign **Access Explainer User** to yourself.
+2. Create the agent user (Setup > Users, profile _Einstein Agent User_) and assign it **Access
+   Explainer Agent Runner**, plus read access to the objects it should explain.
+3. In `agent/main/default/aiAuthoringBundles/Access_Explainer_Agent/Access_Explainer_Agent.agent`,
+   set `default_agent_user` to that user's username.
+4. Validate and publish. `agent publish` looks in the default package directory, so publish with
+   `agent` set as the default in `sfdx-project.json` (and set it back afterwards):
+
+   ```sh
+   sf agent validate authoring-bundle --api-name Access_Explainer_Agent --target-org <org>
+   sf agent publish authoring-bundle --api-name Access_Explainer_Agent --target-org <org>
+   sf agent activate --api-name Access_Explainer_Agent --target-org <org>
+   sf agent preview --api-name Access_Explainer_Agent --target-org <org>
+   ```
+
+Publishing needs an org where Agentforce authoring is enabled, such as the free
+[Developer Edition with Agentforce](https://developer.salesforce.com/signup). In a scratch org with
+the `Einstein1AIPlatform` feature, the script compiled but publishing returned 404 from the
+authoring API, and the older `sf agent create` refused with "User doesn't have access to agent",
+even with the Agentforce permission sets and licences assigned.
+
+## Option 2: Agentforce Builder
+
+1. Steps 1 and 2 above.
+2. **Setup > Agentforce Assets > Topics > New Topic.** Name it `Record access questions`, with the
+   classification description _"Questions about why a user can or can't see, edit or delete a
    record or field."_ and the instruction _"Always use the Explain Record Access action and repeat
    its explanation; never guess about access."_
-3. On the topic's **This Topic's Actions** tab, add the **Explain Record Access** Apex action. Mark
-   **Explanation** as an output to show in the conversation.
-4. **Setup > Agentforce Agents**, open your employee agent in Agentforce Builder, add the topic,
-   and activate the agent.
-5. In the Builder's conversation preview, ask "Why can't Priya edit project a01…?" and check that the
-   action runs and that its answer matches the **Access Explainer** tab for the same user and
-   record.
+3. On the topic's **This Topic's Actions** tab, add the **Explain Record Access** Apex action. Show
+   **Explanation** in the conversation.
+4. Add the topic to your agent in Agentforce Builder, set its agent user, and activate it.
 
 ## What the agent says
 
-The answer comes from `RecordAccessNarrator`, for example:
+The answer comes from `RecordAccessNarrator`. Called with the user's name in the demo org
+(`docs/demo.md`):
 
 > Priya Demo can read Demo Project "Rahul - private roadmap", can't edit it, and can't delete it.
 > Can read because: Read permission on Demo Project comes from permission set Demo Project Access.
@@ -45,8 +76,6 @@ The answer comes from `RecordAccessNarrator`, for example:
 > membership of the owning queue, or Modify All. Sharing gives only Read access.
 > Priya Demo can see the Budget field and can't edit it. Read access comes from permission set
 > Demo Project Access.
-
-This is the action's real output for the demo org (`docs/demo.md`), called with the user's name.
 
 When some access can't be explained (for example a territory), the answer says so rather than
 inventing a reason.

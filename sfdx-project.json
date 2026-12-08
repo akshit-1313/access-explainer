@@ -4,12 +4,16 @@
       "path": "force-app",
       "default": true,
       "package": "access-explainer",
-      "versionName": "v0.1",
-      "versionNumber": "0.1.0.NEXT",
+      "versionName": "v0.1.1",
+      "versionNumber": "0.1.1.NEXT",
       "versionDescription": "Explains why a user can or can't see or edit a Salesforce record or field"
     },
     {
       "path": "demo",
+      "default": false
+    },
+    {
+      "path": "agent",
       "default": false
     }
   ],

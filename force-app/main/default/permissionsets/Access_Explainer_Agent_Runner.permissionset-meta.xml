@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <classAccesses>
+        <apexClass>ExplainRecordAccessAction</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <customPermissions>
+        <enabled>true</enabled>
+        <name>Access_Explainer_User</name>
+    </customPermissions>
+    <description>For the Einstein Agent user an agent runs as. The Einstein Agent licence can't have View Setup, so Access Explainer User can't be assigned to it; this grants only the custom permission and the Explain Record Access action's class.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>Access Explainer Agent Runner</label>
+</PermissionSet>

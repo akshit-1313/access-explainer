@@ -91,7 +91,9 @@ org's sharing design, so give it to admins and support leads, not everyone.
 - **Record pages:** in Lightning App Builder, drag the **Access Explainer** component onto any
   record page; pick a user and, optionally, one of the record's fields.
 - **Agentforce:** add the **Explain Record Access** action to an agent topic and ask _"Why can't
-  Priya edit case 00001042?"_. See [docs/agentforce.md](docs/agentforce.md).
+  Priya edit case 00001042?"_. Assign **Access Explainer Agent Runner** to the agent's user (the
+  Einstein Agent licence can't take Access Explainer User). `agent/` has a ready Agent Script
+  bundle. See [docs/agentforce.md](docs/agentforce.md).
 - **Flow and Apex:** the same action works in Flow. From Apex:
 
   ```apex

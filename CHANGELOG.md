@@ -7,6 +7,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
+### Added
+
+- Permission set **Access Explainer Agent Runner** for the Einstein Agent user an agent runs as.
+  Salesforce won't assign Access Explainer User to that licence, because it grants View Setup
+  (ADR 008).
+- `agent/`: an Agent Script authoring bundle with a Record Access subagent wired to the Explain
+  Record Access action. It compiles with `sf agent validate authoring-bundle`.
+
+### Fixed
+
+- `docs/agentforce.md` told admins to assign Access Explainer User to the agent's user, which
+  Salesforce rejects.
+
 ## [0.1.0] - 2026-12-07
 
 The first released unlocked package version (`04tNS000000e5SPYAY`).
@@ -35,5 +50,6 @@ The first released unlocked package version (`04tNS000000e5SPYAY`).
   90% coverage gate.
 - Architecture decision records 001 to 007.
 
-[Unreleased]: https://github.com/akshit-1313/access-explainer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/akshit-1313/access-explainer/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/akshit-1313/access-explainer/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/akshit-1313/access-explainer/releases/tag/v0.1.0
