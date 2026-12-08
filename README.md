@@ -11,7 +11,7 @@ shares, queues, Account sharing, parent records, permission sets, profiles and f
 security. Ask it from a record page, from its own tab, or in plain English through Agentforce.
 
 > [!NOTE]
-> **Status: v0.1.0 released** as an unlocked package. The API may still change before 1.0.
+> **Status: v0.1.1 released** as an unlocked package. The API may still change before 1.0.
 
 ![Access Explainer explaining why Priya can read a private project through a sharing rule, but can't edit or delete it](docs/images/access-explainer.png)
 
@@ -69,12 +69,12 @@ profile Standard User"_. When access is denied, it names what's missing instead.
 
 ## Install
 
-Install the unlocked package, v0.1.0, from
-[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000e5SPYAY)
+Install the unlocked package, v0.1.1, from
+[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000e9CfYAI)
 (use `test.salesforce.com` in place of `login.salesforce.com` for a sandbox), or with the CLI:
 
 ```sh
-sf package install --package 04tNS000000e5SPYAY --target-org <your-org> --wait 15
+sf package install --package 04tNS000000e9CfYAI --target-org <your-org> --wait 15
 sf org assign permset --name Access_Explainer_User --target-org <your-org>
 ```
 
