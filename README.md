@@ -32,7 +32,7 @@ a reason. See [ADR 001](docs/adr/001-salesforce-verdict-is-the-answer.md).
 
 That comparison is also how it's tested. In the [demo org](docs/demo.md), with real sharing rules,
 a queue, a manual share, a role hierarchy and View All, the engine agrees with Salesforce on
-**100 of 100** verdicts:
+**100 of 100** verdicts (in a scratch org, and again in a Developer Edition with the released package installed):
 
 ```text
 User         Project                  Access Budget  Engine vs Salesforce
@@ -92,8 +92,9 @@ org's sharing design, so give it to admins and support leads, not everyone.
   record page; pick a user and, optionally, one of the record's fields.
 - **Agentforce:** add the **Explain Record Access** action to an agent topic and ask _"Why can't
   Priya edit case 00001042?"_. Assign **Access Explainer Agent Runner** to the agent's user (the
-  Einstein Agent licence can't take Access Explainer User). `agent/` has a ready Agent Script
-  bundle. See [docs/agentforce.md](docs/agentforce.md).
+  Einstein Agent licence can't take Access Explainer User). Tested live in a Developer Edition with
+  Agentforce; the action definition is in `agent/`, and the setup and a real transcript are in
+  [docs/agentforce.md](docs/agentforce.md).
 - **Flow and Apex:** the same action works in Flow. From Apex:
 
   ```apex

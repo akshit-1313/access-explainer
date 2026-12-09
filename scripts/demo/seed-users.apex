@@ -38,7 +38,10 @@ for (List<String> spec : specs) {
     TimeZoneSidKey = 'Asia/Kolkata',
     LocaleSidKey = 'en_IN',
     EmailEncodingKey = 'UTF-8',
-    LanguageLocaleKey = 'en_US'
+    LanguageLocaleKey = 'en_US',
+    // Developer Edition orgs have only a few Salesforce CRM Content feature licences, and new users
+    // get one by default; the demo users don't need it.
+    UserPermissionsSFContentUser = false
   );
   toInsert.add(u);
   users.put(spec[0], u);

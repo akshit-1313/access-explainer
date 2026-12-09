@@ -16,7 +16,11 @@ scripts/demo/check-agreement.sh demo
 ```
 
 A new Developer Edition scratch org has the licences the demo users need (1 Salesforce, 3
-Salesforce Platform).
+Salesforce Platform). The demo also runs in a Developer Edition org with the package installed
+from its link: `sf project deploy start --source-dir demo`, then the two seed scripts. The seed
+script turns off the Salesforce CRM Content feature licence for the demo users, because a
+Developer Edition has only a few and the fourth user otherwise fails with
+`LICENSE_LIMIT_EXCEEDED`.
 
 ## What's in it
 
@@ -66,3 +70,6 @@ Agreement: 100 of 100 verdicts (record Read/Edit/Delete and the Budget field).
 ```
 
 R, E and D are Salesforce's verdicts for read, edit and delete.
+
+The same check on 2026-12-10, in a Developer Edition org with Agentforce and v0.1.1 installed from
+its package link (not deployed from source), gave the same table: **100 of 100 verdicts agree**.

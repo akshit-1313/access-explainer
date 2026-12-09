@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GenAiFunction xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Explains why a specific user can or cannot read, edit or delete a specific Salesforce record, and optionally see or edit one of its fields: ownership, org-wide defaults, role hierarchy, sharing rules, manual shares, queues, account sharing, permission sets, profiles and field-level security. Salesforce's own verdict is the answer; the explanation says when reasons are incomplete.</description>
+    <invocationTarget>ExplainRecordAccessAction</invocationTarget>
+    <invocationTargetType>apex</invocationTargetType>
+    <isConfirmationRequired>false</isConfirmationRequired>
+    <masterLabel>Explain Record Access</masterLabel>
+</GenAiFunction>

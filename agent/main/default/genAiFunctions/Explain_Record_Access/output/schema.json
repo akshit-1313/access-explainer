@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "lightning:type": "lightning__objectType",
+  "properties": {
+    "explanation": {
+      "title": "Explanation",
+      "description": "Plain-English explanation of whether the user can read, edit and delete the record, and why.",
+      "lightning:type": "lightning__textType"
+    },
+    "canRead": {
+      "title": "Can Read",
+      "description": "True if Salesforce lets the user read the record.",
+      "lightning:type": "lightning__booleanType"
+    },
+    "canEdit": {
+      "title": "Can Edit",
+      "description": "True if Salesforce lets the user edit the record.",
+      "lightning:type": "lightning__booleanType"
+    },
+    "canDelete": {
+      "title": "Can Delete",
+      "description": "True if Salesforce lets the user delete the record.",
+      "lightning:type": "lightning__booleanType"
+    }
+  }
+}

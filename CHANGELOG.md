@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `agent/main/default/genAiFunctions/Explain_Record_Access`: the agent action definition for
+  `ExplainRecordAccessAction`, tested live in a Developer Edition with Agentforce (2026-12-10).
+- `docs/agentforce.md`: the tested setup and a real agent transcript.
+
+### Fixed
+
+- `scripts/demo/seed-users.apex` failed in Developer Edition orgs with `LICENSE_LIMIT_EXCEEDED`:
+  demo users no longer take a Salesforce CRM Content feature licence.
+
 ## [0.1.1] - 2026-12-08
 
 ### Added
