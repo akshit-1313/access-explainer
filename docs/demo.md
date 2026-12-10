@@ -36,11 +36,15 @@ Developer Edition has only a few and the fourth user otherwise fails with
 | Manual share of "Arjun - shared plan" to Rahul       | A manual share                           |
 | Demo Project Auditor on Arjun                        | View All on an object                    |
 | Budget: read for everyone, edit for Rahul            | Field-level security on a custom field   |
+| Demo Milestone under each project (master-detail)    | Edit and delete need Edit on the project |
+| Demo Expense under each project (master-detail)      | Writes need only Read on the project     |
+| Tasks on two projects, owned by Rahul and Priya      | Activities: read through the project     |
 
 ## Agreement check
 
-`scripts/demo/check-agreement.sh` explains every demo user's access to every project, plus the
-Budget field, and compares each verdict with Salesforce's own. The result recorded on 2026-12-07:
+`scripts/demo/check-agreement.sh` explains every demo user's access to every demo record (projects
+with their Budget field, milestones, expenses and Tasks) and compares each verdict with Salesforce's
+own. The project rows, as first recorded on 2026-12-07:
 
 ```text
 User         Project                  Access Budget  Engine vs Salesforce
@@ -65,11 +69,27 @@ Rahul Demo   Rahul - private roadmap  RED    edit    agrees
 Rahul Demo   Rahul - public launch    RED    edit    agrees
 Rahul Demo   Review backlog           ---    edit    agrees
 (admin)      every project            RED    edit    agrees
-
-Agreement: 100 of 100 verdicts (record Read/Edit/Delete and the Budget field).
 ```
 
-R, E and D are Salesforce's verdicts for read, edit and delete.
+The children and Tasks, added in v0.2.0, for the two reps (2026-12-10):
+
+```text
+User         Record                              Access Engine vs Salesforce
+Priya Demo   Milestone: Rahul - private roadmap  R--    agrees  (Read on the project, so no edit)
+Priya Demo   Milestone: Rahul - public launch    RED    agrees  (Edit on the project)
+Priya Demo   Expense: Rahul - private roadmap    RED    agrees  (Read on the project is enough)
+Priya Demo   Task: prepare launch                RED    agrees  (her own Task)
+Priya Demo   Task: review roadmap                R--    agrees  (read through the project)
+Rahul Demo   Milestone: Arjun - shared plan      R--    agrees  (manual Read share on the project)
+Rahul Demo   Expense: Arjun - shared plan        RED    agrees  (Read on the project is enough)
+Rahul Demo   Task: prepare launch                R--    agrees  (his project, Priya's Task)
+Rahul Demo   Task: review roadmap                RED    agrees  (his own Task)
+
+Agreement: 280 of 280 verdicts (record Read/Edit/Delete, and the Budget field on projects).
+```
+
+R, E and D are Salesforce's verdicts for read, edit and delete. Each user and record type runs as
+its own anonymous Apex call, to stay under the SOQL limit.
 
 The same check on 2026-12-10, in a Developer Edition org with Agentforce and v0.1.1 installed from
-its package link (not deployed from source), gave the same table: **100 of 100 verdicts agree**.
+its package link (not deployed from source), gave the same table: **100 of 100 verdicts agree** (the v0.1 demo, projects only).

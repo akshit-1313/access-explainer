@@ -7,14 +7,41 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+Fixes for the gaps found by testing 0.1 in five real production-copy sandboxes.
+
 ### Added
 
+- Partner and customer users get the external org-wide default, guests none (ADR 009).
+- Tasks and Events: read through the related record (`WhatId`) or person (`WhoId`); edit and
+  delete as owner, above the owner, or with Modify All on the related object; Edit Tasks and Edit
+  Events permissions (ADR 010).
+- Master-detail children: edit and delete with Edit on the master, or Read when the relationship
+  allows writes with Read on the master; View All and Modify All on the master's object (ADR 011).
+- Read/Write/Transfer is its own level; a Public Read/Write/Transfer default allows deleting.
+- Groups: manager groups, roles and internal subordinates, All Partner Users, All Customer Portal
+  Users.
+- `salesforceMaxAccess`: Salesforce's maximum access in words.
+- A field's verdict says when the object permission, not field-level security, is what blocks it.
+- A hint that _Grant Access Using Hierarchies_ is probably off, when that is the only explanation
+  for a disagreement on a custom object.
+- Demo: Demo Milestone and Demo Expense (master-detail children, one for each write setting) and two
+  Tasks; the agreement check covers 280 verdicts.
 - `agent/main/default/genAiFunctions/Explain_Record_Access`: the agent action definition for
   `ExplainRecordAccessAction`, tested live in a Developer Edition with Agentforce (2026-12-10).
 - `docs/agentforce.md`: the tested setup and a real agent transcript.
 
 ### Fixed
 
+- Inactive users were credited with their sharing; Salesforce gives them no access.
+- Where Salesforce grants access the engine can't explain, other levels no longer say that no
+  sharing reaches the user (ADR 012).
+- Setup objects (User, Profile, PermissionSet and others), custom settings and custom metadata are
+  refused with a clear message instead of explained with a made-up default.
+- `ExplainRecordAccessAction` answers every request even when one fails, asks for a user and a
+  record when either is blank, and reads roles, groups and permissions once per call.
+- `scripts/demo/check-agreement.apex` runs one record type at a time, under the SOQL limit.
 - `scripts/demo/seed-users.apex` failed in Developer Edition orgs with `LICENSE_LIMIT_EXCEEDED`:
   demo users no longer take a Salesforce CRM Content feature licence.
 

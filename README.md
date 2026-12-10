@@ -31,37 +31,44 @@ not, it says so (for example, access through a territory it doesn't read yet) in
 a reason. See [ADR 001](docs/adr/001-salesforce-verdict-is-the-answer.md).
 
 That comparison is also how it's tested. In the [demo org](docs/demo.md), with real sharing rules,
-a queue, a manual share, a role hierarchy and View All, the engine agrees with Salesforce on
-**100 of 100** verdicts (in a scratch org, and again in a Developer Edition with the released package installed):
+a queue, a manual share, a role hierarchy, View All, master-detail children and Tasks, the engine
+agrees with Salesforce on **280 of 280** verdicts:
 
 ```text
-User         Project                  Access Budget  Engine vs Salesforce
-Arjun Demo   Maya - strategy          R--    read    agrees     (View All permission set)
-Priya Demo   Rahul - private roadmap  R--    read    agrees     (owner-based sharing rule)
-Priya Demo   Rahul - public launch    RE-    read    agrees     (criteria-based sharing rule)
-Priya Demo   Review backlog           RED    read    agrees     (member of the owning queue)
-Rahul Demo   Arjun - shared plan      R--    edit    agrees     (manual share)
-Maya Demo    Rahul - public launch    RED    read    agrees     (role hierarchy, above the owner)
+User         Record                              Access Budget  Engine vs Salesforce
+Arjun Demo   Maya - strategy                     R--    read    agrees  (View All permission set)
+Priya Demo   Rahul - private roadmap             R--    read    agrees  (owner-based sharing rule)
+Priya Demo   Rahul - public launch               RE-    read    agrees  (criteria-based sharing rule)
+Priya Demo   Review backlog                      RED    read    agrees  (member of the owning queue)
+Rahul Demo   Arjun - shared plan                 R--    edit    agrees  (manual share)
+Priya Demo   Milestone: Rahul - private roadmap  R--            agrees  (Read on the master: no edit)
+Arjun Demo   Expense: Maya - strategy            RED            agrees  (writes need only Read on the master)
+Rahul Demo   Task: prepare launch                R--            agrees  (his project, someone else's Task)
 ...
-Agreement: 100 of 100 verdicts (record Read/Edit/Delete and the Budget field).
+Agreement: 280 of 280 verdicts (record Read/Edit/Delete, and the Budget field on projects).
 ```
+
+Version 0.2.0 came out of testing 0.1 in five real production-copy sandboxes, where the comparison
+flagged every place the engine was wrong: external users, activities, master-detail deletes,
+inactive users and more. Each fix has a scenario test and, where the demo can show it, a row above.
 
 ## What it explains
 
 Record access needs two layers to agree: **object permissions** (may this user read, edit or delete
 this kind of record at all?) and **sharing** (does this record reach them?).
 
-| Layer              | Explained in v0.1                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                |
-| System permissions | View All Data, Modify All Data                                                                                      |
-| Ownership          | Owner, queue owner (with how the user is in the queue)                                                              |
-| Org-wide default   | Private, Public Read Only, Public Read/Write, Controlled by Parent                                                  |
-| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                             |
-| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                   |
-| Groups             | Public groups (nested), roles, roles and subordinates, queues, All Internal Users                                   |
-| Parent records     | Contacts controlled by their Account, master-detail children, Account sharing for Cases, Contacts and Opportunities |
-| Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit                   |
+| Layer              | Explained in v0.2                                                                                                                                                                               |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                                                                                            |
+| System permissions | View All Data, Modify All Data                                                                                                                                                                  |
+| Ownership          | Owner, queue owner (with how the user is in the queue); inactive users get no access                                                                                                            |
+| Org-wide default   | Private, Public Read Only, Public Read/Write, Read/Write/Transfer, Full Access, Controlled by Parent; the external default for partner and customer users, none for guests                      |
+| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                                                                                                         |
+| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                                                                                               |
+| Groups             | Public groups (nested), roles, roles and (internal) subordinates, queues, manager groups, All Internal Users, All Partner Users, All Customer Portal Users                                      |
+| Parent records     | Contacts controlled by their Account, Account sharing for Cases, Contacts and Opportunities; master-detail children (edit and delete through the master, View All and Modify All on the master) |
+| Activities         | Tasks and Events: read through the related record or person; edit and delete as owner, above the owner, or with Modify All on the related object                                                |
+| Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit, and the object permission it needs                                                           |
 
 Every reason names its source, for example _"A sharing rule gives the public group Demo Support
 Team Read access, and Priya Demo is in it (a direct member)"_ or _"Edit permission on Case comes from
@@ -122,11 +129,14 @@ wrong reason:
 
 - How a territory assignment was made (territory share rows are named, not traced)
 - Restriction rules and scoping rules
-- Experience Cloud sharing sets and external org-wide defaults
+- Experience Cloud sharing sets and share groups
 - Public groups with _Grant Access Using Hierarchies_ (bosses of group members)
-- Custom objects with _Grant Access Using Hierarchies_ turned off
-  ([ADR 007](docs/adr/007-role-hierarchy-assumed-for-custom-objects.md))
-- Transfer access, as its own level
+- Custom objects with _Grant Access Using Hierarchies_ turned off: shown as a disagreement, with a
+  hint that the setting is probably off ([ADR 007](docs/adr/007-role-hierarchy-assumed-for-custom-objects.md),
+  [ADR 012](docs/adr/012-blockers-stay-truthful-when-salesforce-disagrees.md))
+
+Setup objects without record sharing (users, profiles, permission sets, custom settings and
+metadata) are refused with a message, not explained.
 
 ## How it's built
 

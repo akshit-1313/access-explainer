@@ -2,7 +2,7 @@
 <CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
     <deploymentStatus>Deployed</deploymentStatus>
     <description>Demo only (not in the package): a private object for showing and checking Access Explainer.</description>
-    <enableActivities>false</enableActivities>
+    <enableActivities>true</enableActivities>
     <enableReports>false</enableReports>
     <enableSearch>true</enableSearch>
     <externalSharingModel>Private</externalSharingModel>

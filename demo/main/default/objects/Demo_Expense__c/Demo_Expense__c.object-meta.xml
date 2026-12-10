@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Demo only (not in the package): a master-detail child of Demo Project. Editing or deleting one needs read access on their project, because the relationship allows writes with Read on the master.</description>
+    <enableActivities>false</enableActivities>
+    <enableReports>false</enableReports>
+    <enableSearch>false</enableSearch>
+    <externalSharingModel>ControlledByParent</externalSharingModel>
+    <label>Demo Expense</label>
+    <nameField>
+        <label>Expense Name</label>
+        <type>Text</type>
+    </nameField>
+    <pluralLabel>Demo Expenses</pluralLabel>
+    <sharingModel>ControlledByParent</sharingModel>
+</CustomObject>
