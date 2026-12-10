@@ -85,6 +85,26 @@ private class RecordAccessExplainerServiceTest {
     );
   }
 
+  @IsTest
+  static void refusesSetupObjects() {
+    User viewer = AccessExplainerTestUsers.create('aesetup', true);
+    Profile standard = [SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1];
+    System.runAs(viewer) {
+      assertRejected(viewer.Id, standard.Id, null, 'is a setup object without record sharing');
+      assertRejected(viewer.Id, viewer.Id, null, 'is a setup object without record sharing');
+    }
+  }
+
+  @IsTest
+  static void knowsWhichObjectsHaveRecordSharing() {
+    Assert.isTrue(RecordAccessExplainerService.isExplainable(Schema.Account.SObjectType), 'Owned records');
+    Assert.isTrue(RecordAccessExplainerService.isExplainable(Schema.Task.SObjectType), 'Activities');
+    Assert.isFalse(RecordAccessExplainerService.isExplainable(Schema.User.SObjectType), 'Users');
+    Assert.isFalse(RecordAccessExplainerService.isExplainable(Schema.PermissionSet.SObjectType), 'Setup');
+    Assert.isFalse(RecordAccessExplainerService.isExplainable(Schema.AccountShare.SObjectType), 'No owner, no master');
+    Assert.isTrue(RecordAccessExplainerService.SETUP_OBJECTS.contains('UserRole'), 'Roles are setup');
+  }
+
   private static void assertRejected(Id userId, Id recordId, String field, String expected) {
     try {
       RecordAccessExplainerService.explain(userId, recordId, field);

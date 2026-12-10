@@ -17,7 +17,32 @@ public with sharing class RecordAccessExplainerService {
   public class AccessExplainerException extends Exception {
   }
 
+  /** Setup objects have no record sharing; explaining them would only produce made-up defaults. */
+  @TestVisible
+  private static final Set<String> SETUP_OBJECTS = new Set<String>{
+    'User',
+    'Group',
+    'GroupMember',
+    'UserRole',
+    'Profile',
+    'PermissionSet',
+    'PermissionSetGroup',
+    'PermissionSetAssignment',
+    'RecordType',
+    'Organization',
+    'CustomPermission',
+    'QueueSobject'
+  };
+
   public static RecordAccessExplanation explain(Id userId, Id recordId, String fieldApiName) {
+    return explain(userId, recordId, fieldApiName, facts());
+  }
+
+  /**
+   * Same, with facts supplied by the caller: the invocable action passes one instance for all its
+   * requests, so a user's roles, groups and permissions are read once.
+   */
+  public static RecordAccessExplanation explain(Id userId, Id recordId, String fieldApiName, RecordAccessFacts facts) {
     if (!FeatureManagement.checkPermission(CUSTOM_PERMISSION)) {
       throw new AccessExplainerException(
         'You need the Access Explainer User permission set to see why other users can or can\'t access records.'
@@ -29,6 +54,12 @@ public with sharing class RecordAccessExplainerService {
     if (recordId == null) {
       throw new AccessExplainerException('Choose a record to explain access to.');
     }
+    if (!isExplainable(recordId.getSObjectType())) {
+      throw new AccessExplainerException(
+        recordId.getSObjectType().getDescribe().getLabel() +
+        ' is a setup object without record sharing. Access Explainer explains records of objects that have an owner, a parent record or an org-wide default.'
+      );
+    }
     String field = String.isBlank(fieldApiName) ? null : fieldApiName.trim();
     if (field != null && !fieldExists(recordId, field)) {
       throw new AccessExplainerException(
@@ -38,7 +69,7 @@ public with sharing class RecordAccessExplainerService {
 
     RecordAccessExplanation explanation;
     try {
-      explanation = new RecordAccessExplainer(facts()).explain(userId, recordId, field);
+      explanation = new RecordAccessExplainer(facts).explain(userId, recordId, field);
     } catch (IllegalArgumentException e) {
       throw new AccessExplainerException(e.getMessage());
     }
@@ -46,8 +77,29 @@ public with sharing class RecordAccessExplainerService {
     return explanation;
   }
 
-  private static RecordAccessFacts facts() {
+  /** A new facts instance; callers that explain several records can reuse it. */
+  public static RecordAccessFacts facts() {
     return factsOverride != null ? factsOverride : new RecordAccessSoqlFacts();
+  }
+
+  /** Objects with sharing: an owner, a master-detail parent, or a sharing model of their own. */
+  @TestVisible
+  private static Boolean isExplainable(Schema.SObjectType type) {
+    Schema.DescribeSObjectResult describe = type.getDescribe();
+    String name = describe.getName();
+    if (SETUP_OBJECTS.contains(name) || describe.isCustomSetting() || name.endsWith('__mdt')) {
+      return false;
+    }
+    Map<String, Schema.SObjectField> fields = describe.fields.getMap();
+    if (fields.containsKey('ownerid')) {
+      return true;
+    }
+    for (Schema.SObjectField field : fields.values()) {
+      if (field.getDescribe().getRelationshipOrder() == 0) {
+        return true; // a master-detail child
+      }
+    }
+    return false;
   }
 
   private static Boolean fieldExists(Id recordId, String fieldApiName) {

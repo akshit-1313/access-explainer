@@ -57,6 +57,50 @@ private class ExplainRecordAccessActionTest {
   }
 
   @IsTest
+  static void asksForBothAUserAndARecord() {
+    Assert.isTrue(run('', '001000000000001', null)[0].explanation.startsWith('Give both a user'), 'No user');
+    Assert.isTrue(run('Someone', ' ', null)[0].explanation.startsWith('Give both a user'), 'No record');
+    List<ExplainRecordAccessAction.Result> results = ExplainRecordAccessAction.explain(
+      new List<ExplainRecordAccessAction.Request>{ null }
+    );
+    Assert.isTrue(results[0].explanation.startsWith('Give both a user'), 'No request at all');
+  }
+
+  @IsTest
+  static void oneFailingRequestDoesNotFailTheOthers() {
+    User agent = AccessExplainerTestUsers.create('aefail', true);
+    Account a = AccessExplainerTestUsers.account('AE Failing Account');
+    // Facts that fail the way an unexpected org setup could: Salesforce's verdict comes back empty.
+    RecordAccessFakeFacts failing = new RecordAccessFakeFacts();
+    RecordAccessFactTypes.UserFact user = new RecordAccessFactTypes.UserFact();
+    user.id = agent.Id;
+    user.name = 'Test aefail';
+    failing.users.put(agent.Id, user);
+    RecordAccessFactTypes.RecordFact record = new RecordAccessFactTypes.RecordFact();
+    record.id = a.Id;
+    record.objectApiName = 'Account';
+    record.objectLabel = 'Account';
+    failing.records.put(a.Id, record);
+    failing.verdicts.put(agent.Id + ':' + a.Id, null);
+    RecordAccessExplainerService.factsOverride = failing;
+
+    ExplainRecordAccessAction.Request bad = new ExplainRecordAccessAction.Request();
+    bad.user = agent.Id;
+    bad.recordId = a.Id;
+    ExplainRecordAccessAction.Request blank = new ExplainRecordAccessAction.Request();
+    List<ExplainRecordAccessAction.Result> results;
+    System.runAs(agent) {
+      results = ExplainRecordAccessAction.explain(new List<ExplainRecordAccessAction.Request>{ bad, blank });
+    }
+    Assert.areEqual(2, results.size(), 'Every request gets an answer');
+    Assert.isTrue(
+      results[0].explanation.startsWith('Access Explainer couldn\'t explain this request'),
+      'The failure is reported, not thrown: ' + results[0].explanation
+    );
+    Assert.isTrue(results[1].explanation.startsWith('Give both a user'), 'The next request is still answered');
+  }
+
+  @IsTest
   static void refusesAmbiguousNames() {
     User first = AccessExplainerTestUsers.create('aetwin1', true);
     User second = AccessExplainerTestUsers.create('aetwin2', false);

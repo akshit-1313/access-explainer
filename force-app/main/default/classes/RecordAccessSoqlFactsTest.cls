@@ -317,6 +317,71 @@ private class RecordAccessSoqlFactsTest {
   }
 
   @IsTest
+  static void readsActivitiesManagersAndExternalDefaults() {
+    World w = build();
+    User admin = [SELECT Id FROM User WHERE Id = :UserInfo.getUserId()];
+    Task task;
+    Lead lead;
+    System.runAs(admin) {
+      w.owner.ManagerId = w.manager.Id;
+      update w.owner;
+      task = new Task(Subject = 'AE Test Task', WhatId = w.account.Id, OwnerId = w.owner.Id);
+      lead = new Lead(LastName = 'AE Test', Company = 'AE Test Co', OwnerId = w.owner.Id);
+      insert new List<SObject>{ task, lead };
+    }
+    RecordAccessSoqlFacts facts = new RecordAccessSoqlFacts();
+    Test.startTest();
+    RecordAccessFactTypes.RecordFact taskFact = facts.getRecord(task.Id);
+    RecordAccessFactTypes.PermissionFact taskPerms = facts.getPermissions(w.peer.Id, 'Task');
+    List<Id> chain = facts.getManagerChain(w.owner.Id);
+    String external = facts.getExternalSharingModel('Account');
+    String externalAgain = facts.getExternalSharingModel('Account');
+    List<String> gaps = disagreements(
+      new List<User>{ w.owner, w.manager, w.peer, w.outsider },
+      new List<Id>{ task.Id, lead.Id }
+    );
+    Test.stopTest();
+
+    Assert.isTrue(taskFact.isActivity(), 'A Task is an activity');
+    Assert.areEqual(w.account.Id, taskFact.whatId, 'The related record is read');
+    Assert.isTrue(taskPerms.canRead, 'Every user can read activities they can reach');
+    Assert.isTrue(chain.contains(w.manager.Id), 'The manager chain is read from User.ManagerId');
+    Assert.isNotNull(external, 'The external default is read');
+    Assert.areEqual(external, externalAgain, 'and cached');
+    Assert.areEqual(0, gaps.size(), 'Engine and Salesforce should agree:\n' + String.join(gaps, '\n'));
+  }
+
+  @IsTest
+  static void inactiveUsersAgreeWithSalesforce() {
+    World w = build();
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      w.peer.IsActive = false;
+      update w.peer;
+    }
+    Test.startTest();
+    RecordAccessExplanation explanation = new RecordAccessExplainer(new RecordAccessSoqlFacts())
+      .explain(w.peer.Id, w.account.Id, null);
+    Test.stopTest();
+    Assert.isFalse(explanation.userIsActive, 'Inactive');
+    Assert.isFalse(explanation.level(RecordAccessExplainer.READ).engineHasAccess, 'No access for inactive users');
+  }
+
+  @IsTest
+  static void labelsGroupsForExternalUsers() {
+    Assert.areEqual(
+      'role R and internal subordinates',
+      RecordAccessSoqlFacts.groupLabel('RoleAndSubordinatesInternal', null, 'R'),
+      'Internal subordinates'
+    );
+    Assert.areEqual('All Partner Users', RecordAccessSoqlFacts.groupLabel('PRMOrganization', null, null), 'Partners');
+    Assert.areEqual(
+      'All Customer Portal Users',
+      RecordAccessSoqlFacts.groupLabel('AllCustomerPortal', null, null),
+      'Customers'
+    );
+  }
+
+  @IsTest
   static void normalisesEveryOrgWideDefaultSpelling() {
     Assert.areEqual('Private', RecordAccessSoqlFacts.normaliseSharingModel('None'), 'None');
     Assert.areEqual('Read', RecordAccessSoqlFacts.normaliseSharingModel('Read'), 'Read');

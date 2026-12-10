@@ -2,12 +2,15 @@
  * Record access levels as ordered integers, so "at least Edit" is a comparison.
  * Salesforce reports sharing levels as None, Read, Edit and All, and org-wide defaults with their
  * own vocabulary (Private, ReadWrite, ReadEditTransfer, FullAccess and so on); both map here.
+ * TRANSFER sits between Edit and full access: a Public Read/Write/Transfer default lets every
+ * internal user edit, delete and transfer a record (UserRecordAccess reports it as Transfer).
  */
 public inherited sharing class RecordAccessLevels {
   public static final Integer NONE = 0;
   public static final Integer READ = 1;
   public static final Integer EDIT = 2;
-  public static final Integer ALL = 3;
+  public static final Integer TRANSFER = 3;
+  public static final Integer ALL = 4;
 
   /** Org-wide default whose records take their access from a parent record. */
   public static final String CONTROLLED_BY_PARENT = 'ControlledByParent';
@@ -39,8 +42,11 @@ public inherited sharing class RecordAccessLevels {
       when 'Read' {
         return READ;
       }
-      when 'ReadWrite', 'ReadWriteTransfer' {
+      when 'ReadWrite' {
         return EDIT;
+      }
+      when 'ReadWriteTransfer' {
+        return TRANSFER;
       }
       when 'FullAccess' {
         return ALL;
@@ -91,6 +97,33 @@ public inherited sharing class RecordAccessLevels {
     if (level == EDIT) {
       return 'Edit';
     }
+    if (level == TRANSFER) {
+      return 'Read/Write/Transfer';
+    }
     return 'Full access';
+  }
+
+  /** Readable form of UserRecordAccess.MaxAccessLevel (None, Read, Edit, Delete, Transfer, All). */
+  public static String maxAccessLabel(String maxAccessLevel) {
+    switch on maxAccessLevel {
+      when 'All' {
+        return 'Full access';
+      }
+      when 'Transfer' {
+        return 'Read, edit, delete and transfer';
+      }
+      when 'Delete' {
+        return 'Read, edit and delete';
+      }
+      when 'Edit' {
+        return 'Read and edit';
+      }
+      when 'Read' {
+        return 'Read only';
+      }
+      when else {
+        return 'No access';
+      }
+    }
   }
 }

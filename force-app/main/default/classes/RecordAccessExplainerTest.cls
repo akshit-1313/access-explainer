@@ -689,16 +689,452 @@ private class RecordAccessExplainerTest {
     Assert.isFalse(RecordAccessExplainer.isAbove(null, repRole, roles), 'No role is above nothing');
   }
 
+  // --- Partner, customer and guest users: the external default -----------------------------
+
+  @IsTest
+  static void externalUsersGetTheExternalDefaultNotTheInternalOne() {
+    standardOrg();
+    org.sharingModels.put('Account', 'Read');
+    Id partner = org.addUser('Pat Partner', null);
+    org.users.get(partner).userType = 'PowerPartner';
+    org.grantObject(partner, 'Account', 'profile Partner Community User', CRUD);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(partner, account, false, false, false);
+
+    RecordAccessExplanation explanation = explain(partner, account);
+
+    assertAllExplained(explanation);
+    Assert.areEqual('External: Private', explanation.orgWideDefault, 'The external default is the one that applies');
+    Assert.isFalse(
+      hasReasonKind(explanation.sharingGrants, RecordAccessReason.ORG_WIDE_DEFAULT),
+      'The internal Public Read Only default must not open the record to a partner user'
+    );
+  }
+
+  @IsTest
+  static void externalDefaultOpensRecordsToExternalUsers() {
+    standardOrg();
+    org.externalSharingModels.put('Account', 'Read');
+    Id customer = org.addUser('Cara Customer', null);
+    org.users.get(customer).userType = 'PowerCustomerSuccess';
+    org.grantObject(customer, 'Account', 'profile Customer Community Plus User', CRUD);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(customer, account, true, false, false);
+
+    RecordAccessExplanation explanation = explain(customer, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Read').reasons).contains('external org-wide default'),
+      'The reason names the external default: ' + allText(level(explanation, 'Read').reasons)
+    );
+  }
+
+  @IsTest
+  static void guestUsersGetNoDefaultAccess() {
+    standardOrg();
+    org.sharingModels.put('Account', 'Read');
+    Id guest = org.addUser('Site Guest User', null);
+    org.users.get(guest).userType = 'Guest';
+    org.grantObject(guest, 'Account', 'profile Guest', READ_ONLY);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(guest, account, false, false, false);
+
+    RecordAccessExplanation explanation = explain(guest, account);
+
+    assertAllExplained(explanation);
+    Assert.areEqual('None for guest users', explanation.orgWideDefault, 'Guests get no org-wide default');
+  }
+
+  // --- Activities --------------------------------------------------------------------------
+
+  @IsTest
+  static void taskOwnerHasFullAccess() {
+    standardOrg();
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    Id task = org.addRecord(Schema.Task.SObjectType, viewer);
+    org.salesforceSays(viewer, task, true, true, true);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+    Assert.areEqual('Controlled by the related record', explanation.orgWideDefault, 'Activities have no default');
+    Assert.isTrue(hasReasonKind(level(explanation, 'Edit').reasons, RecordAccessReason.OWNER), 'Owning the task');
+  }
+
+  @IsTest
+  static void taskIsReachedThroughItsRelatedRecord() {
+    standardOrg();
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    Id account = org.addRecord(Schema.Account.SObjectType, viewer);
+    Id task = org.addRecord(Schema.Task.SObjectType, owner);
+    org.records.get(task).whatId = account;
+    org.salesforceSays(viewer, task, true, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      hasReasonKind(level(explanation, 'Read').reasons, RecordAccessReason.PARENT_RECORD),
+      'Access to the related Account reaches the task'
+    );
+    Assert.isTrue(
+      allText(level(explanation, 'Read').reasons).contains('related record Account'),
+      'The reason names the relation: ' + allText(level(explanation, 'Read').reasons)
+    );
+    Assert.isTrue(
+      allText(level(explanation, 'Edit').blockers).contains('someone else owns'),
+      'Owning the Account doesn\'t make someone else\'s task editable: ' + allText(level(explanation, 'Edit').blockers)
+    );
+  }
+
+  @IsTest
+  static void modifyAllOnTheRelatedObjectOpensSomeoneElsesTask() {
+    standardOrg();
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    org.grantObject(viewer, 'Account', 'permission set Account Admin', new List<String>{ 'ModifyAll' });
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id task = org.addRecord(Schema.Task.SObjectType, owner);
+    org.records.get(task).whatId = account;
+    org.salesforceSays(viewer, task, true, true, true);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Edit').reasons).contains('Modify All on Account'),
+      allText(level(explanation, 'Edit').reasons)
+    );
+  }
+
+  @IsTest
+  static void managerAboveTheTaskOwnerCanEditIt() {
+    standardOrg();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Task', 'every user', CRUD);
+    Id task = org.addRecord(Schema.Task.SObjectType, owner);
+    org.salesforceSays(manager, task, true, true, true);
+
+    assertAllExplained(explain(manager, task));
+  }
+
+  @IsTest
+  static void taskWithoutAReachableRelatedRecordIsBlocked() {
+    standardOrg();
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    Id contact = org.addRecord(Schema.Contact.SObjectType, owner);
+    Id task = org.addRecord(Schema.Task.SObjectType, owner);
+    org.records.get(task).whoId = contact;
+    org.salesforceSays(viewer, task, false, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+  }
+
+  // --- Master-detail children --------------------------------------------------------------
+
+  private static Id detailOf(Id masterId) {
+    Id detail = org.addRecord(Schema.OpportunityLineItem.SObjectType, null);
+    org.records.get(detail).masterId = masterId;
+    org.grantObject(viewer, 'OpportunityLineItem', 'profile Standard User', CRUD);
+    return detail;
+  }
+
+  @IsTest
+  static void detailIsEditedAndDeletedWithEditOnTheMaster() {
+    standardOrg();
+    Id opportunity = org.addRecord(Schema.Opportunity.SObjectType, owner);
+    org.share(opportunity, viewer, 'Manual', RecordAccessLevels.EDIT);
+    Id detail = detailOf(opportunity);
+    org.salesforceSays(viewer, detail, true, true, true);
+
+    RecordAccessExplanation explanation = explain(viewer, detail);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      hasReasonKind(level(explanation, 'Delete').reasons, RecordAccessReason.PARENT_RECORD),
+      'Deleting a detail needs Edit on the master, not ownership'
+    );
+  }
+
+  @IsTest
+  static void detailEditNeedsEditOnTheMaster() {
+    standardOrg();
+    Id opportunity = org.addRecord(Schema.Opportunity.SObjectType, owner);
+    org.share(opportunity, viewer, 'Manual', RecordAccessLevels.READ);
+    Id detail = detailOf(opportunity);
+    org.salesforceSays(viewer, detail, true, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, detail);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Edit').blockers).contains('needs Edit access to its master record'),
+      'The blocker names the master: ' + allText(level(explanation, 'Edit').blockers)
+    );
+  }
+
+  @IsTest
+  static void detailAllowingWritesWithReadOnTheMaster() {
+    standardOrg();
+    Id opportunity = org.addRecord(Schema.Opportunity.SObjectType, owner);
+    org.share(opportunity, viewer, 'Manual', RecordAccessLevels.READ);
+    Id detail = detailOf(opportunity);
+    org.records.get(detail).writeRequiresMasterRead = true;
+    org.salesforceSays(viewer, detail, true, true, true);
+
+    RecordAccessExplanation explanation = explain(viewer, detail);
+
+    assertAllExplained(explanation);
+  }
+
+  @IsTest
+  static void viewAllOnTheMasterOpensTheDetail() {
+    standardOrg();
+    Id opportunity = org.addRecord(Schema.Opportunity.SObjectType, owner);
+    org.grantObject(viewer, 'Opportunity', 'permission set Deal Desk', new List<String>{ 'Read', 'ViewAll' });
+    Id detail = detailOf(opportunity);
+    org.salesforceSays(viewer, detail, true, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, detail);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Read').reasons).contains('View All on Opportunity'),
+      'The master\'s View All is the reason: ' + allText(level(explanation, 'Read').reasons)
+    );
+  }
+
+  @IsTest
+  static void modifyAllOnTheMasterOpensTheDetailFully() {
+    standardOrg();
+    Id opportunity = org.addRecord(Schema.Opportunity.SObjectType, owner);
+    org.grantObject(viewer, 'Opportunity', 'permission set Deal Desk', new List<String>{ 'Read', 'ModifyAll' });
+    Id detail = detailOf(opportunity);
+    org.salesforceSays(viewer, detail, true, true, true);
+
+    RecordAccessExplanation explanation = explain(viewer, detail);
+
+    assertAllExplained(explanation);
+  }
+
+  // --- Transfer, delete and inactive users -------------------------------------------------
+
+  @IsTest
+  static void readWriteTransferDefaultAllowsDeleting() {
+    standardOrg();
+    org.sharingModels.put('Case', 'ReadWriteTransfer');
+    org.grantObject(viewer, 'Case', 'profile Standard User', CRUD);
+    Id caseId = org.addRecord(Schema.Case.SObjectType, owner);
+    org.salesforceSays(viewer, caseId, true, true, true);
+    org.verdicts.get(viewer + ':' + caseId).maxAccessLevel = 'Transfer';
+
+    RecordAccessExplanation explanation = explain(viewer, caseId);
+
+    assertAllExplained(explanation);
+    Assert.areEqual(
+      'Read, edit, delete and transfer',
+      explanation.salesforceMaxAccess,
+      'Salesforce\'s maximum access is reported in words'
+    );
+  }
+
+  @IsTest
+  static void readWriteDefaultDoesNotAllowDeleting() {
+    standardOrg();
+    org.sharingModels.put('Account', 'ReadWrite');
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(viewer, account, true, true, false);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Delete').blockers).contains('needs full access'),
+      'The blocker says what deleting needs: ' + allText(level(explanation, 'Delete').blockers)
+    );
+  }
+
+  @IsTest
+  static void inactiveUsersHaveNoAccess() {
+    standardOrg();
+    org.users.get(viewer).isActive = false;
+    Id account = org.addRecord(Schema.Account.SObjectType, viewer);
+    org.salesforceSays(viewer, account, false, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    assertAllExplained(explanation);
+    Assert.isFalse(explanation.userIsActive, 'Reported as inactive');
+    for (RecordAccessExplanation.LevelVerdict verdict : explanation.levels) {
+      Assert.isTrue(hasReasonKind(verdict.blockers, RecordAccessReason.INACTIVE_USER), verdict.name + ' blocker');
+      Assert.isTrue(verdict.reasons.isEmpty(), 'Ownership is no reason for an inactive user');
+    }
+  }
+
+  // --- Field-level security needs the object permission ------------------------------------
+
+  private static void fieldSecurity(Id userId, Boolean canRead, Boolean canEdit) {
+    RecordAccessFactTypes.FieldPermissionFact field = new RecordAccessFactTypes.FieldPermissionFact();
+    field.fieldApiName = 'Industry';
+    field.fieldLabel = 'Industry';
+    field.canRead = canRead;
+    field.canEdit = canEdit;
+    org.fieldPermissions.put(userId + ':Account.Industry', field);
+  }
+
+  @IsTest
+  static void fieldIsHiddenWithoutReadOnTheObject() {
+    standardOrg();
+    Id outsider = org.addUser('Nina Nopermission', repRole);
+    fieldSecurity(outsider, true, true);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(outsider, account, false, false, false);
+
+    RecordAccessExplanation explanation = new RecordAccessExplainer(org).explain(outsider, account, 'Industry');
+
+    Assert.areEqual(RecordAccessExplanation.EXPLAINED, explanation.field.status, 'Agrees with Salesforce');
+    Assert.isTrue(explanation.field.blocker.contains('No Read permission on Account'), explanation.field.blocker);
+  }
+
+  @IsTest
+  static void fieldIsReadOnlyWithoutEditOnTheObject() {
+    standardOrg();
+    Id reader = org.addUser('Rita Reader', repRole);
+    org.grantObject(reader, 'Account', 'profile Read Only', READ_ONLY);
+    fieldSecurity(reader, true, true);
+    RecordAccessFactTypes.SalesforceFieldVerdict verdict = new RecordAccessFactTypes.SalesforceFieldVerdict();
+    verdict.canRead = true;
+    org.fieldVerdicts.put(reader + ':Account.Industry', verdict);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+
+    RecordAccessExplanation explanation = new RecordAccessExplainer(org).explain(reader, account, 'Industry');
+
+    Assert.areEqual(RecordAccessExplanation.EXPLAINED, explanation.field.status, 'Agrees with Salesforce');
+    Assert.isTrue(explanation.field.blocker.contains('No Edit permission on Account'), explanation.field.blocker);
+  }
+
+  // --- Disagreements are reported truthfully ------------------------------------------------
+
+  @IsTest
+  static void accessTheEngineCantFindIsNeverDescribedAsNoSharing() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(viewer, account, true, false, false); // e.g. a sharing set the engine doesn't read
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    Assert.areEqual(RecordAccessExplanation.UNEXPLAINED_GRANT, level(explanation, 'Read').status, 'Read');
+    Assert.isTrue(hasReasonKind(level(explanation, 'Read').blockers, RecordAccessReason.NOT_FOUND), 'Says so');
+    Assert.areEqual(RecordAccessExplanation.EXPLAINED, level(explanation, 'Edit').status, 'Edit is denied');
+    Assert.isFalse(
+      allText(level(explanation, 'Edit').blockers).contains('No sharing reaches'),
+      'Salesforce shows that some sharing reaches the user: ' + allText(level(explanation, 'Edit').blockers)
+    );
+    Assert.isFalse(explanation.fullyExplained, 'Not fully explained');
+  }
+
+  @IsTest
+  static void hierarchyReasonSalesforceDoesntHonourGetsAHint() {
+    standardOrg();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    Id project = org.addRecord(Schema.Account.SObjectType, owner);
+    org.records.get(project).objectApiName = 'Demo_Project__c';
+    org.records.get(project).objectLabel = 'Demo Project';
+    org.grantObject(manager, 'Demo_Project__c', 'permission set Projects', CRUD);
+    org.salesforceSays(manager, project, false, false, false);
+
+    RecordAccessExplanation explanation = explain(manager, project);
+
+    Assert.areEqual(RecordAccessExplanation.UNEXPLAINED_DENIAL, level(explanation, 'Read').status, 'Disagrees');
+    Assert.isTrue(
+      hasReasonKind(level(explanation, 'Read').blockers, RecordAccessReason.HIERARCHY_OFF),
+      'Names the likely cause: Grant Access Using Hierarchies is off'
+    );
+  }
+
+  // --- Manager groups ----------------------------------------------------------------------
+
+  @IsTest
+  static void managerGroupReachesTheOwnersManagers() {
+    standardOrg();
+    Id boss = org.addUser('Bea Boss', null);
+    org.grantObject(boss, 'Account', 'profile Standard User', CRUD);
+    org.managerChains.put(owner, new List<Id>{ boss });
+    Id managers = org.addGroup('managers of Olivia Owner', 'Manager', null);
+    org.principals.get(managers).relatedUserId = owner;
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.share(account, managers, 'Rule', RecordAccessLevels.READ);
+    org.salesforceSays(boss, account, true, false, false);
+
+    RecordAccessExplanation explanation = explain(boss, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Read').reasons).contains('Bea Boss is one of them'),
+      allText(level(explanation, 'Read').reasons)
+    );
+  }
+
+  @IsTest
+  static void managerAndSubordinatesGroupReachesSubordinates() {
+    standardOrg();
+    Id boss = org.addUser('Bea Boss', null);
+    org.managerChains.put(viewer, new List<Id>{ boss });
+    Id team = org.addGroup('Bea Boss and their internal subordinates', 'ManagerAndSubordinatesInternal', null);
+    org.principals.get(team).relatedUserId = boss;
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.share(account, team, 'Rule', RecordAccessLevels.EDIT);
+    org.salesforceSays(viewer, account, true, true, false);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Edit').reasons).contains('Priya Viewer is in it'),
+      allText(level(explanation, 'Edit').reasons)
+    );
+  }
+
+  @IsTest
+  static void rowCausesHaveReadableLabels() {
+    Assert.areEqual('a guest user sharing rule', RecordAccessExplainer.rowCauseLabel('GuestRule'), 'Guest rule');
+    Assert.areEqual(
+      'the link to the record\'s portal user',
+      RecordAccessExplainer.rowCauseLabel('RelatedPortalUser'),
+      'Portal user'
+    );
+    Assert.areEqual(
+      'a manual territory association',
+      RecordAccessExplainer.rowCauseLabel('Territory2AssociationManual'),
+      'Territory'
+    );
+    Assert.areEqual(
+      'a share with reason Project_Lead__c',
+      RecordAccessExplainer.rowCauseLabel('Project_Lead__c'),
+      'Apex sharing reasons are named as they are'
+    );
+  }
+
   @IsTest
   static void levelHelpersMapEveryValue() {
     Assert.areEqual(RecordAccessLevels.ALL, RecordAccessLevels.fromShareLevel('All'), 'All');
     Assert.areEqual(RecordAccessLevels.NONE, RecordAccessLevels.fromShareLevel('None'), 'None');
     Assert.areEqual(RecordAccessLevels.ALL, RecordAccessLevels.fromSharingModel('FullAccess'), 'Full access default');
     Assert.areEqual(
-      RecordAccessLevels.EDIT,
+      RecordAccessLevels.TRANSFER,
       RecordAccessLevels.fromSharingModel('ReadWriteTransfer'),
-      'Read/write/transfer'
+      'Read/write/transfer is its own level, above Edit'
     );
+    Assert.areEqual('Read/Write/Transfer', RecordAccessLevels.label(RecordAccessLevels.TRANSFER), 'Label');
+    Assert.areEqual('Full access', RecordAccessLevels.maxAccessLabel('All'), 'Max access label');
+    Assert.areEqual('Read, edit, delete and transfer', RecordAccessLevels.maxAccessLabel('Transfer'), 'Max');
+    Assert.areEqual('Read, edit and delete', RecordAccessLevels.maxAccessLabel('Delete'), 'Max');
+    Assert.areEqual('Read and edit', RecordAccessLevels.maxAccessLabel('Edit'), 'Max');
+    Assert.areEqual('Read only', RecordAccessLevels.maxAccessLabel('Read'), 'Max');
+    Assert.areEqual('No access', RecordAccessLevels.maxAccessLabel('None'), 'Max');
+    Assert.areEqual('No access', RecordAccessLevels.maxAccessLabel(null), 'Max');
     Assert.isNull(
       RecordAccessLevels.fromSharingModel(RecordAccessLevels.CONTROLLED_BY_PARENT),
       'Parent-controlled has no level'

@@ -49,14 +49,20 @@ public with sharing class ExplainRecordAccessAction {
   )
   public static List<Result> explain(List<Request> requests) {
     List<Result> results = new List<Result>();
+    // One facts instance for every request: a user's roles, groups and permissions are read once.
+    RecordAccessFacts facts = RecordAccessExplainerService.facts();
     for (Request request : requests) {
-      results.add(explainOne(request));
+      results.add(explainOne(request, facts));
     }
     return results;
   }
 
-  private static Result explainOne(Request request) {
+  private static Result explainOne(Request request, RecordAccessFacts facts) {
     Result result = new Result();
+    if (request == null || String.isBlank(request.user) || String.isBlank(request.recordId)) {
+      result.explanation = 'Give both a user (name, username or Id) and a record Id.';
+      return result;
+    }
     if (Limits.getLimitQueries() - Limits.getQueries() < SOQL_HEADROOM) {
       result.explanation = 'Too many explanations were requested at once. Ask about fewer records at a time.';
       return result;
@@ -67,7 +73,8 @@ public with sharing class ExplainRecordAccessAction {
       RecordAccessExplanation explanation = RecordAccessExplainerService.explain(
         userId,
         recordId,
-        request.fieldApiName
+        request.fieldApiName,
+        facts
       );
       result.explanation = RecordAccessNarrator.narrate(explanation);
       result.canRead = explanation.level(RecordAccessExplainer.READ).hasAccess;
@@ -79,6 +86,9 @@ public with sharing class ExplainRecordAccessAction {
       result.explanation = e.getMessage();
     } catch (StringException e) {
       result.explanation = '"' + request.recordId + '" isn\'t a valid record Id.';
+    } catch (Exception e) {
+      // One bad request must not fail the others in the same call.
+      result.explanation = 'Access Explainer couldn\'t explain this request: ' + e.getMessage();
     }
     return result;
   }

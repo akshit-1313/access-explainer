@@ -31,12 +31,26 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     'RoleAndSubordinates',
     'RoleAndSubordinatesInternal'
   };
+  private static final Set<String> MANAGER_GROUP_TYPES = new Set<String>{ 'Manager', 'ManagerAndSubordinatesInternal' };
+  private static final Set<String> ACTIVITY_OBJECTS = new Set<String>{ 'Task', 'Event' };
+  /** User types that hold an external (partner or customer) licence and get the external default. */
+  @TestVisible
+  private static final Set<String> PARTNER_USER_TYPES = new Set<String>{ 'PowerPartner' };
+  @TestVisible
+  private static final Set<String> CUSTOMER_USER_TYPES = new Set<String>{
+    'PowerCustomerSuccess',
+    'CustomerSuccess',
+    'CspLitePortal'
+  };
   /** Public groups can nest; Salesforce allows deep nesting, but real orgs rarely pass a few levels. */
   private static final Integer MAX_GROUP_NESTING = 10;
+  private static final Integer MAX_MANAGER_DEPTH = 20;
 
   private Map<Id, RecordAccessFactTypes.RoleFact> roles;
   private Organization organizationDefaults;
   private Map<String, String> sharingModels = new Map<String, String>();
+  private Map<String, String> externalSharingModels = new Map<String, String>();
+  private Map<Id, List<Id>> managerChains = new Map<Id, List<Id>>();
   private Map<Id, Map<Id, RecordAccessFactTypes.GroupFact>> groupsByUser = new Map<Id, Map<Id, RecordAccessFactTypes.GroupFact>>();
   private Map<Id, List<PermissionSetAssignment>> assignmentsByUser = new Map<Id, List<PermissionSetAssignment>>();
   private Map<String, RecordAccessFactTypes.PermissionFact> permissionsByUserAndObject = new Map<String, RecordAccessFactTypes.PermissionFact>();
@@ -75,9 +89,14 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     if (hasAccount) {
       selected.add('AccountId');
     }
-    String masterField = hasOwner ? null : findMasterDetailField(fields);
+    Schema.DescribeFieldResult masterField = hasOwner ? null : findMasterDetailField(fields);
     if (masterField != null) {
-      selected.add(masterField);
+      selected.add(masterField.getName());
+    }
+    Boolean isActivity = ACTIVITY_OBJECTS.contains(objectApiName);
+    if (isActivity) {
+      selected.add('WhatId');
+      selected.add('WhoId');
     }
 
     // Field and object names come from the describe, never from input, and the Id is a bind variable.
@@ -109,7 +128,12 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
       fact.accountId = (Id) row.get('AccountId');
     }
     if (masterField != null) {
-      fact.masterId = (Id) row.get(masterField);
+      fact.masterId = (Id) row.get(masterField.getName());
+      fact.writeRequiresMasterRead = masterField.isWriteRequiresMasterRead();
+    }
+    if (isActivity) {
+      fact.whatId = (Id) row.get('WhatId');
+      fact.whoId = (Id) row.get('WhoId');
     }
     return fact;
   }
@@ -135,6 +159,43 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     }
     sharingModels.put(objectApiName, model);
     return model;
+  }
+
+  public String getExternalSharingModel(String objectApiName) {
+    if (!externalSharingModels.containsKey(objectApiName)) {
+      String model = 'Private';
+      for (EntityDefinition definition : [
+        SELECT ExternalSharingModel
+        FROM EntityDefinition
+        WHERE QualifiedApiName = :objectApiName
+        WITH SYSTEM_MODE
+        LIMIT 1
+      ]) {
+        model = normaliseSharingModel(definition.ExternalSharingModel);
+      }
+      externalSharingModels.put(objectApiName, model);
+    }
+    return externalSharingModels.get(objectApiName);
+  }
+
+  public List<Id> getManagerChain(Id userId) {
+    if (!managerChains.containsKey(userId)) {
+      List<Id> chain = new List<Id>();
+      Id current = userId;
+      for (Integer i = 0; i < MAX_MANAGER_DEPTH && current != null; i++) {
+        Id manager;
+        for (User u : [SELECT ManagerId FROM User WHERE Id = :current WITH SYSTEM_MODE LIMIT 1]) {
+          manager = u.ManagerId;
+        }
+        if (manager == null || chain.contains(manager)) {
+          break;
+        }
+        chain.add(manager);
+        current = manager;
+      }
+      managerChains.put(userId, chain);
+    }
+    return managerChains.get(userId);
   }
 
   /**
@@ -215,6 +276,9 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
         if (roleGroup.Type == 'Role' && !ownRole) {
           continue; // A plain Role group holds only users in that exact role.
         }
+        if (roleGroup.Type == 'RoleAndSubordinatesInternal' && user.userType != 'Standard') {
+          continue; // "Role and internal subordinates" leaves out partner and customer users.
+        }
         String roleName = allRoles.containsKey(roleGroup.RelatedId) ? allRoles.get(roleGroup.RelatedId).name : 'a role';
         found.put(
           roleGroup.Id,
@@ -233,6 +297,23 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
         found.put(
           everyone.Id,
           new RecordAccessFactTypes.GroupFact(everyone.Id, 'All Internal Users', 'an internal user')
+        );
+      }
+    }
+
+    // 3b. All Partner Users and All Customer Portal Users.
+    String everyoneType = PARTNER_USER_TYPES.contains(user.userType)
+      ? 'PRMOrganization'
+      : (CUSTOMER_USER_TYPES.contains(user.userType) ? 'AllCustomerPortal' : null);
+    if (everyoneType != null) {
+      for (Group everyone : [SELECT Id, Type FROM Group WHERE Type = :everyoneType WITH SYSTEM_MODE LIMIT 1]) {
+        found.put(
+          everyone.Id,
+          new RecordAccessFactTypes.GroupFact(
+            everyone.Id,
+            groupLabel(everyone.Type, null, null),
+            everyoneType == 'PRMOrganization' ? 'a partner user' : 'a customer user'
+          )
         );
       }
     }
@@ -309,9 +390,13 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
         principal.roleId = g.RelatedId;
         roleName = allRoles.containsKey(g.RelatedId) ? allRoles.get(g.RelatedId).name : 'a role';
       }
+      if (MANAGER_GROUP_TYPES.contains(g.Type)) {
+        principal.relatedUserId = g.RelatedId;
+      }
       principal.label = groupLabel(g.Type, g.Name, roleName);
       principals.put(g.Id, principal);
     }
+    nameManagerGroups(principals);
     return principals;
   }
 
@@ -370,8 +455,35 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
         fact.grant('ModifyAll', source);
       }
     }
+    if (ACTIVITY_OBJECTS.contains(objectApiName)) {
+      addActivityPermissions(fact, assignments, objectApiName);
+    }
     permissionsByUserAndObject.put(key, fact);
     return fact;
+  }
+
+  /**
+   * Tasks and Events have no ObjectPermissions rows. Every user may read the activities that reach
+   * them; editing and deleting them needs the Edit Tasks or Edit Events user permission.
+   */
+  private static void addActivityPermissions(
+    RecordAccessFactTypes.PermissionFact fact,
+    List<PermissionSetAssignment> assignments,
+    String objectApiName
+  ) {
+    fact.canRead = true;
+    fact.grant('Read', 'every user (activities need no object permission to read)');
+    String permission = objectApiName == 'Task' ? 'PermissionsEditTask' : 'PermissionsEditEvent';
+    String permissionLabel = objectApiName == 'Task' ? 'Edit Tasks' : 'Edit Events';
+    for (PermissionSetAssignment assignment : assignments) {
+      if ((Boolean) assignment.PermissionSet.get(permission)) {
+        String source = permissionLabel + ' in ' + sourceName(assignment);
+        fact.canEdit = true;
+        fact.canDelete = true;
+        fact.grant('Edit', source);
+        fact.grant('Delete', source);
+      }
+    }
   }
 
   public RecordAccessFactTypes.FieldPermissionFact getFieldPermissions(
@@ -518,6 +630,28 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     return shares;
   }
 
+  /** Manager groups are named after the user they're built around. */
+  private static void nameManagerGroups(Map<Id, RecordAccessFactTypes.PrincipalFact> principals) {
+    Set<Id> userIds = new Set<Id>();
+    for (RecordAccessFactTypes.PrincipalFact principal : principals.values()) {
+      if (principal.relatedUserId != null) {
+        userIds.add(principal.relatedUserId);
+      }
+    }
+    if (userIds.isEmpty()) {
+      return;
+    }
+    Map<Id, User> users = new Map<Id, User>([SELECT Id, Name FROM User WHERE Id IN :userIds WITH SYSTEM_MODE]);
+    for (RecordAccessFactTypes.PrincipalFact principal : principals.values()) {
+      if (principal.relatedUserId != null && users.containsKey(principal.relatedUserId)) {
+        String name = users.get(principal.relatedUserId).Name;
+        principal.label = principal.groupType == 'Manager'
+          ? 'managers of ' + name
+          : name + ' and their internal subordinates';
+      }
+    }
+  }
+
   private void describeOwner(RecordAccessFactTypes.RecordFact fact) {
     if (fact.ownerId == null) {
       return;
@@ -534,11 +668,11 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     }
   }
 
-  private static String findMasterDetailField(Map<String, Schema.SObjectField> fields) {
+  private static Schema.DescribeFieldResult findMasterDetailField(Map<String, Schema.SObjectField> fields) {
     for (Schema.SObjectField field : fields.values()) {
       Schema.DescribeFieldResult describe = field.getDescribe();
       if (describe.getType() == Schema.DisplayType.REFERENCE && describe.getRelationshipOrder() == 0) {
-        return describe.getName(); // The primary master of a master-detail relationship.
+        return describe; // The primary master of a master-detail relationship.
       }
     }
     return null;
@@ -575,7 +709,9 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
             PermissionSet.IsOwnedByProfile,
             PermissionSet.Profile.Name,
             PermissionSet.PermissionsViewAllData,
-            PermissionSet.PermissionsModifyAllData
+            PermissionSet.PermissionsModifyAllData,
+            PermissionSet.PermissionsEditTask,
+            PermissionSet.PermissionsEditEvent
           FROM PermissionSetAssignment
           WHERE AssigneeId = :userId AND IsActive = TRUE
           WITH SYSTEM_MODE
@@ -614,11 +750,26 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
       when 'Role' {
         return 'role ' + roleName;
       }
-      when 'RoleAndSubordinates', 'RoleAndSubordinatesInternal' {
+      when 'RoleAndSubordinates' {
         return 'role ' + roleName + ' and subordinates';
+      }
+      when 'RoleAndSubordinatesInternal' {
+        return 'role ' + roleName + ' and internal subordinates';
       }
       when 'Organization' {
         return 'All Internal Users';
+      }
+      when 'PRMOrganization' {
+        return 'All Partner Users';
+      }
+      when 'AllCustomerPortal' {
+        return 'All Customer Portal Users';
+      }
+      when 'Manager' {
+        return 'manager group';
+      }
+      when 'ManagerAndSubordinatesInternal' {
+        return 'manager and subordinates group';
       }
       when else {
         return 'public group ' + groupName;

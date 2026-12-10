@@ -5,9 +5,10 @@
  * - object permissions (profile, permission sets): may the user read, edit or delete records of
  *   this object at all? View All, Modify All and the View All Data / Modify All Data system
  *   permissions skip the second layer.
- * - record sharing: does this record reach the user, through ownership, the org-wide default,
- *   the role hierarchy, a share row (manual, sharing rule, team, territory), an Account share, or
- *   a parent record?
+ * - record sharing: does this record reach the user, through ownership, the org-wide default
+ *   (the external one for partner and customer users), the role hierarchy, a share row (manual,
+ *   sharing rule, team, territory), an Account share, a parent record, or for activities the
+ *   related record?
  *
  * The engine computes both layers from RecordAccessFacts and compares its result with Salesforce's
  * own verdict (UserRecordAccess). The verdict is always Salesforce's; a disagreement is reported as
@@ -24,12 +25,15 @@ public inherited sharing class RecordAccessExplainer {
   private static final Map<String, String> ROW_CAUSE_LABELS = new Map<String, String>{
     'Manual' => 'a manual share',
     'Rule' => 'a sharing rule',
+    'GuestRule' => 'a guest user sharing rule',
     'Team' => 'team membership',
     'ImplicitChild' => 'implicit sharing from the parent account',
     'ImplicitParent' => 'implicit sharing from a child record',
+    'RelatedPortalUser' => 'the link to the record\'s portal user',
     'Territory' => 'a territory assignment',
     'TerritoryRule' => 'a territory assignment rule',
     'TerritoryManual' => 'a manual territory assignment',
+    'Territory2AssociationManual' => 'a manual territory association',
     'Owner' => 'ownership'
   };
 
@@ -57,24 +61,41 @@ public inherited sharing class RecordAccessExplainer {
     explanation.objectApiName = record.objectApiName;
     explanation.objectLabel = record.objectLabel;
     explanation.ownerName = record.ownerName;
-    String sharingModel = facts.getInternalSharingModel(record.objectApiName);
-    explanation.orgWideDefault = RecordAccessLevels.sharingModelLabel(sharingModel);
+    explanation.orgWideDefault = defaultLabel(user, record);
 
     RecordAccessFactTypes.PermissionFact permissions = facts.getPermissions(user.id, record.objectApiName);
     RecordAccessFactTypes.SalesforceVerdict verdict = facts.getSalesforceVerdict(user.id, record.id);
-    explanation.salesforceMaxAccess = verdict.maxAccessLevel;
+    explanation.salesforceMaxAccess = RecordAccessLevels.maxAccessLabel(verdict.maxAccessLevel);
 
     List<RecordAccessReason> grants = sharingGrants(user, record, 0);
     grants.sort(new StrongestFirst());
     explanation.sharingGrants = grants;
     Integer sharingLevel = highestLevel(grants);
 
-    explanation.levels.add(readVerdict(permissions, grants, sharingLevel, verdict.canRead, record.objectLabel));
-    explanation.levels.add(editVerdict(permissions, grants, sharingLevel, verdict.canEdit, record.objectLabel));
-    explanation.levels.add(deleteVerdict(permissions, grants, sharingLevel, verdict.canDelete, record.objectLabel));
+    // A master-detail child is edited and deleted through its master: Edit on the master is
+    // enough, or Read when the relationship allows writes with Read access on the master.
+    Integer editNeeds = RecordAccessLevels.EDIT;
+    Integer deleteNeeds = RecordAccessLevels.TRANSFER;
+    if (record.isDetail()) {
+      editNeeds = record.writeRequiresMasterRead ? RecordAccessLevels.READ : RecordAccessLevels.EDIT;
+      deleteNeeds = editNeeds;
+    }
+
+    explanation.levels.add(
+      levelVerdict(READ, permissions, grants, sharingLevel, RecordAccessLevels.READ, verdict.canRead, record)
+    );
+    explanation.levels.add(levelVerdict(EDIT, permissions, grants, sharingLevel, editNeeds, verdict.canEdit, record));
+    explanation.levels.add(
+      levelVerdict(DELETE_LEVEL, permissions, grants, sharingLevel, deleteNeeds, verdict.canDelete, record)
+    );
+
+    if (user.isActive == false) {
+      blockInactiveUser(explanation);
+    }
+    reconcileWithSalesforce(explanation, record);
 
     if (String.isNotBlank(fieldApiName)) {
-      explanation.field = fieldVerdict(user.id, record.objectApiName, fieldApiName);
+      explanation.field = fieldVerdict(user, record, permissions, fieldApiName);
     }
 
     explanation.fullyExplained = true;
@@ -90,6 +111,31 @@ public inherited sharing class RecordAccessExplainer {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Who gets which org-wide default.
+
+  /** Partner and customer users get the external default; guests get none; everyone else the internal one. */
+  private static Boolean usesExternalDefault(RecordAccessFactTypes.UserFact user) {
+    return user.userType != 'Standard' && user.userType != 'Guest';
+  }
+
+  private String sharingModelFor(RecordAccessFactTypes.UserFact user, String objectApiName) {
+    return usesExternalDefault(user)
+      ? facts.getExternalSharingModel(objectApiName)
+      : facts.getInternalSharingModel(objectApiName);
+  }
+
+  private String defaultLabel(RecordAccessFactTypes.UserFact user, RecordAccessFactTypes.RecordFact record) {
+    if (record.isActivity()) {
+      return 'Controlled by the related record';
+    }
+    if (user.userType == 'Guest') {
+      return 'None for guest users';
+    }
+    String label = RecordAccessLevels.sharingModelLabel(sharingModelFor(user, record.objectApiName));
+    return usesExternalDefault(user) ? 'External: ' + label : label;
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Sharing: every way the record reaches the user, with the level each one grants.
 
   private List<RecordAccessReason> sharingGrants(
@@ -98,44 +144,36 @@ public inherited sharing class RecordAccessExplainer {
     Integer depth
   ) {
     List<RecordAccessReason> grants = new List<RecordAccessReason>();
-    String sharingModel = facts.getInternalSharingModel(record.objectApiName);
+    String sharingModel = sharingModelFor(user, record.objectApiName);
 
-    if (sharingModel == RecordAccessLevels.CONTROLLED_BY_PARENT) {
+    if (record.isActivity()) {
+      // Tasks and Events are reached through the record (WhatId) and person (WhoId) they relate to.
+      addParentGrants(grants, user, record, record.whatId, 'related record', depth);
+      addParentGrants(grants, user, record, record.whoId, 'related person', depth);
+    } else if (sharingModel == RecordAccessLevels.CONTROLLED_BY_PARENT || record.isDetail()) {
       Id parentId = record.objectApiName == 'Contact' ? record.accountId : record.masterId;
-      if (parentId != null && depth < MAX_PARENT_DEPTH) {
-        RecordAccessFactTypes.RecordFact parent = facts.getRecord(parentId);
-        if (parent != null) {
-          for (RecordAccessReason parentGrant : sharingGrants(user, parent, depth + 1)) {
-            grants.add(
-              new RecordAccessReason(
-                RecordAccessReason.PARENT_RECORD,
-                parentGrant.level,
-                record.objectLabel +
-                  ' sharing is controlled by its parent ' +
-                  parent.objectLabel +
-                  ', and on the parent: ' +
-                  parentGrant.summary
-              )
-            );
-          }
-        }
-      }
+      addParentGrants(grants, user, record, parentId, 'parent', depth);
       // Master-detail children have no owner; a Contact still does, so keep going for Contacts.
       if (record.ownerId == null) {
         return grants;
       }
     } else {
       Integer defaultLevel = RecordAccessLevels.fromSharingModel(sharingModel);
-      if (defaultLevel > RecordAccessLevels.NONE && user.userType == 'Standard') {
+      if (defaultLevel != null && defaultLevel > RecordAccessLevels.NONE && user.userType != 'Guest') {
+        Boolean external = usesExternalDefault(user);
         grants.add(
           new RecordAccessReason(
             RecordAccessReason.ORG_WIDE_DEFAULT,
             defaultLevel,
-            'The org-wide default for ' +
+            'The ' +
+              (external ? 'external ' : '') +
+              'org-wide default for ' +
               record.objectLabel +
               ' is ' +
               RecordAccessLevels.sharingModelLabel(sharingModel) +
-              ', so every internal user gets ' +
+              ', so every ' +
+              (external ? 'partner and customer' : 'internal') +
+              ' user gets ' +
               RecordAccessLevels.label(defaultLevel) +
               ' access.'
           )
@@ -148,7 +186,7 @@ public inherited sharing class RecordAccessExplainer {
     addOwnershipGrants(grants, user, record, groups, roles);
 
     List<RecordAccessFactTypes.ShareFact> shares = facts.getShares(record.objectApiName, record.id);
-    addShareGrants(grants, user, record, shares, groups, roles, RecordAccessReason.SHARE, null);
+    addShareGrants(grants, user, shares, groups, roles, RecordAccessReason.SHARE, null);
 
     if (record.accountId != null && sharingModel != RecordAccessLevels.CONTROLLED_BY_PARENT) {
       List<RecordAccessFactTypes.ShareFact> accountShares = facts.getAccountChildShares(
@@ -158,7 +196,6 @@ public inherited sharing class RecordAccessExplainer {
       addShareGrants(
         grants,
         user,
-        record,
         accountShares,
         groups,
         roles,
@@ -167,6 +204,83 @@ public inherited sharing class RecordAccessExplainer {
       );
     }
     return grants;
+  }
+
+  /** Access to a parent passes to the child, including View All or Modify All on the parent's object. */
+  private void addParentGrants(
+    List<RecordAccessReason> grants,
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.RecordFact record,
+    Id parentId,
+    String relation,
+    Integer depth
+  ) {
+    if (parentId == null || depth >= MAX_PARENT_DEPTH) {
+      return;
+    }
+    RecordAccessFactTypes.RecordFact parent = facts.getRecord(parentId);
+    if (parent == null) {
+      return;
+    }
+    String lead =
+      record.objectLabel +
+      ' access follows its ' +
+      relation +
+      ' ' +
+      parent.objectLabel +
+      (record.isActivity() ? '' : ' (sharing is controlled by the parent)') +
+      ', and on the ' +
+      parent.objectLabel +
+      ': ';
+    for (RecordAccessReason parentGrant : sharingGrants(user, parent, depth + 1)) {
+      if (record.isActivity() && parentGrant.level > RecordAccessLevels.READ) {
+        // Access to the related record opens an activity for reading only; editing or deleting
+        // someone else's activity needs a role above its owner or Modify All on the related object.
+        grants.add(
+          new RecordAccessReason(
+            RecordAccessReason.PARENT_RECORD,
+            RecordAccessLevels.READ,
+            lead + parentGrant.summary + ' For a ' + record.objectLabel + ', that opens reading only.'
+          )
+        );
+        continue;
+      }
+      grants.add(
+        new RecordAccessReason(RecordAccessReason.PARENT_RECORD, parentGrant.level, lead + parentGrant.summary)
+      );
+    }
+    RecordAccessFactTypes.PermissionFact parentPermissions = facts.getPermissions(user.id, parent.objectApiName);
+    if (parentPermissions.modifyAll) {
+      grants.add(
+        new RecordAccessReason(
+          RecordAccessReason.PARENT_RECORD,
+          RecordAccessLevels.ALL,
+          lead +
+            'Modify All on ' +
+            parent.objectLabel +
+            ' (from ' +
+            joinSources(parentPermissions.sourcesOf('ModifyAll')) +
+            ') gives full access to every ' +
+            parent.objectLabel +
+            '.'
+        )
+      );
+    } else if (parentPermissions.viewAll) {
+      grants.add(
+        new RecordAccessReason(
+          RecordAccessReason.PARENT_RECORD,
+          RecordAccessLevels.READ,
+          lead +
+            'View All on ' +
+            parent.objectLabel +
+            ' (from ' +
+            joinSources(parentPermissions.sourcesOf('ViewAll')) +
+            ') opens every ' +
+            parent.objectLabel +
+            ' for reading.'
+        )
+      );
+    }
   }
 
   private void addOwnershipGrants(
@@ -229,7 +343,6 @@ public inherited sharing class RecordAccessExplainer {
   private void addShareGrants(
     List<RecordAccessReason> grants,
     RecordAccessFactTypes.UserFact user,
-    RecordAccessFactTypes.RecordFact record,
     List<RecordAccessFactTypes.ShareFact> shares,
     Map<Id, RecordAccessFactTypes.GroupFact> groups,
     Map<Id, RecordAccessFactTypes.RoleFact> roles,
@@ -281,7 +394,7 @@ public inherited sharing class RecordAccessExplainer {
             )
           )
         );
-      } else if (user.roleId != null) {
+      } else {
         otherPrincipals.add(share.userOrGroupId);
         forOthers.add(share);
       }
@@ -290,23 +403,20 @@ public inherited sharing class RecordAccessExplainer {
     if (forOthers.isEmpty()) {
       return;
     }
-    // Access shared with someone below the user in the role hierarchy reaches the user too.
     Map<Id, RecordAccessFactTypes.PrincipalFact> principals = facts.describePrincipals(otherPrincipals);
     for (RecordAccessFactTypes.ShareFact share : forOthers) {
       RecordAccessFactTypes.PrincipalFact grantee = principals.get(share.userOrGroupId);
-      if (grantee == null || grantee.roleId == null) {
+      if (grantee == null) {
         continue;
       }
-      Boolean inherits = grantee.isGroup
-        ? isAtOrAbove(user.roleId, grantee.roleId, roles)
-        : isAbove(user.roleId, grantee.roleId, roles);
-      if (grantee.isGroup && grantee.roleId == user.roleId) {
-        inherits = false; // Already covered by group membership if it applied.
+      String reach = managerGroupReach(user, grantee);
+      if (reach == null) {
+        reach = hierarchyReach(user, grantee, roles);
       }
-      if (inherits) {
+      if (reach != null) {
         grants.add(
           new RecordAccessReason(
-            RecordAccessReason.ROLE_HIERARCHY,
+            reach.startsWith('manager') ? kind : RecordAccessReason.ROLE_HIERARCHY,
             share.level,
             sentence(
               lead +
@@ -317,12 +427,8 @@ public inherited sharing class RecordAccessExplainer {
                 ' ' +
                 RecordAccessLevels.label(share.level) +
                 ' access, and ' +
-                user.name +
-                '\'s role ' +
-                roleName(user.roleId, roles) +
-                ' is above ' +
-                (grantee.isGroup ? 'that role' : grantee.label) +
-                ' in the role hierarchy.'
+                reach.substringAfter(':') +
+                '.'
             )
           )
         );
@@ -330,17 +436,59 @@ public inherited sharing class RecordAccessExplainer {
     }
   }
 
+  /** Access shared with someone or a role below the user reaches the user through the hierarchy. */
+  private static String hierarchyReach(
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.PrincipalFact grantee,
+    Map<Id, RecordAccessFactTypes.RoleFact> roles
+  ) {
+    if (grantee.roleId == null || user.roleId == null || grantee.roleId == user.roleId) {
+      return null;
+    }
+    if (!isAbove(user.roleId, grantee.roleId, roles)) {
+      return null;
+    }
+    return 'hierarchy:' +
+      user.name +
+      '\'s role ' +
+      roleName(user.roleId, roles) +
+      ' is above ' +
+      (grantee.isGroup ? 'that role' : grantee.label) +
+      ' in the role hierarchy';
+  }
+
+  /** Manager groups: a user's managers, or a user and their internal subordinates. */
+  private String managerGroupReach(RecordAccessFactTypes.UserFact user, RecordAccessFactTypes.PrincipalFact grantee) {
+    if (grantee.relatedUserId == null) {
+      return null;
+    }
+    if (grantee.groupType == 'Manager' && facts.getManagerChain(grantee.relatedUserId).contains(user.id)) {
+      return 'manager:' + user.name + ' is one of them';
+    }
+    if (
+      grantee.groupType == 'ManagerAndSubordinatesInternal' &&
+      user.userType == 'Standard' &&
+      (grantee.relatedUserId == user.id || facts.getManagerChain(user.id).contains(grantee.relatedUserId))
+    ) {
+      return 'manager:' + user.name + ' is in it';
+    }
+    return null;
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Levels: object permission AND sharing, or an override permission.
 
-  private RecordAccessExplanation.LevelVerdict readVerdict(
+  private RecordAccessExplanation.LevelVerdict levelVerdict(
+    String name,
     RecordAccessFactTypes.PermissionFact permissions,
     List<RecordAccessReason> grants,
     Integer sharingLevel,
+    Integer neededLevel,
     Boolean salesforceSays,
-    String objectLabel
+    RecordAccessFactTypes.RecordFact record
   ) {
-    RecordAccessExplanation.LevelVerdict level = new RecordAccessExplanation.LevelVerdict(READ);
+    RecordAccessExplanation.LevelVerdict level = new RecordAccessExplanation.LevelVerdict(name);
+    String objectLabel = record.objectLabel;
     addOverride(
       level,
       permissions.modifyAllData,
@@ -349,59 +497,16 @@ public inherited sharing class RecordAccessExplainer {
       permissions.sourcesOf('ModifyAllData'),
       'every record in the org'
     );
-    addOverride(
-      level,
-      permissions.viewAllData,
-      RecordAccessReason.VIEW_ALL_DATA,
-      'View All Data',
-      permissions.sourcesOf('ViewAllData'),
-      'every record in the org'
-    );
-    addOverride(
-      level,
-      permissions.modifyAll,
-      RecordAccessReason.MODIFY_ALL,
-      'Modify All on ' + objectLabel,
-      permissions.sourcesOf('ModifyAll'),
-      'every ' + objectLabel
-    );
-    addOverride(
-      level,
-      permissions.viewAll,
-      RecordAccessReason.VIEW_ALL,
-      'View All on ' + objectLabel,
-      permissions.sourcesOf('ViewAll'),
-      'every ' + objectLabel
-    );
-    addSharedAccess(
-      level,
-      permissions.canRead,
-      permissions,
-      'Read',
-      grants,
-      sharingLevel,
-      RecordAccessLevels.READ,
-      objectLabel
-    );
-    return finish(level, salesforceSays);
-  }
-
-  private RecordAccessExplanation.LevelVerdict editVerdict(
-    RecordAccessFactTypes.PermissionFact permissions,
-    List<RecordAccessReason> grants,
-    Integer sharingLevel,
-    Boolean salesforceSays,
-    String objectLabel
-  ) {
-    RecordAccessExplanation.LevelVerdict level = new RecordAccessExplanation.LevelVerdict(EDIT);
-    addOverride(
-      level,
-      permissions.modifyAllData,
-      RecordAccessReason.MODIFY_ALL_DATA,
-      'Modify All Data',
-      permissions.sourcesOf('ModifyAllData'),
-      'every record in the org'
-    );
+    if (name == READ) {
+      addOverride(
+        level,
+        permissions.viewAllData,
+        RecordAccessReason.VIEW_ALL_DATA,
+        'View All Data',
+        permissions.sourcesOf('ViewAllData'),
+        'every record in the org'
+      );
+    }
     addOverride(
       level,
       permissions.modifyAll,
@@ -410,54 +515,20 @@ public inherited sharing class RecordAccessExplainer {
       permissions.sourcesOf('ModifyAll'),
       'every ' + objectLabel
     );
-    addSharedAccess(
-      level,
-      permissions.canEdit,
-      permissions,
-      'Edit',
-      grants,
-      sharingLevel,
-      RecordAccessLevels.EDIT,
-      objectLabel
-    );
-    return finish(level, salesforceSays);
-  }
-
-  private RecordAccessExplanation.LevelVerdict deleteVerdict(
-    RecordAccessFactTypes.PermissionFact permissions,
-    List<RecordAccessReason> grants,
-    Integer sharingLevel,
-    Boolean salesforceSays,
-    String objectLabel
-  ) {
-    RecordAccessExplanation.LevelVerdict level = new RecordAccessExplanation.LevelVerdict(DELETE_LEVEL);
-    addOverride(
-      level,
-      permissions.modifyAllData,
-      RecordAccessReason.MODIFY_ALL_DATA,
-      'Modify All Data',
-      permissions.sourcesOf('ModifyAllData'),
-      'every record in the org'
-    );
-    addOverride(
-      level,
-      permissions.modifyAll,
-      RecordAccessReason.MODIFY_ALL,
-      'Modify All on ' + objectLabel,
-      permissions.sourcesOf('ModifyAll'),
-      'every ' + objectLabel
-    );
-    // Deleting needs full access to the record: ownership, a role above the owner, or a queue the user is in.
-    addSharedAccess(
-      level,
-      permissions.canDelete,
-      permissions,
-      'Delete',
-      grants,
-      sharingLevel,
-      RecordAccessLevels.ALL,
-      objectLabel
-    );
+    if (name == READ) {
+      addOverride(
+        level,
+        permissions.viewAll,
+        RecordAccessReason.VIEW_ALL,
+        'View All on ' + objectLabel,
+        permissions.sourcesOf('ViewAll'),
+        'every ' + objectLabel
+      );
+    }
+    Boolean hasObjectPermission = name == READ
+      ? permissions.canRead
+      : (name == EDIT ? permissions.canEdit : permissions.canDelete);
+    addSharedAccess(level, hasObjectPermission, permissions, name, grants, sharingLevel, neededLevel, record);
     return finish(level, salesforceSays);
   }
 
@@ -488,8 +559,9 @@ public inherited sharing class RecordAccessExplainer {
     List<RecordAccessReason> grants,
     Integer sharingLevel,
     Integer neededLevel,
-    String objectLabel
+    RecordAccessFactTypes.RecordFact record
   ) {
+    String objectLabel = record.objectLabel;
     Boolean sharingIsEnough = sharingLevel >= neededLevel;
     Boolean overridden = !level.reasons.isEmpty();
     if (hasObjectPermission && sharingIsEnough) {
@@ -534,27 +606,44 @@ public inherited sharing class RecordAccessExplainer {
         new RecordAccessReason(
           RecordAccessReason.INSUFFICIENT_SHARING,
           sharingLevel,
-          sharingBlocker(neededLevel, sharingLevel, objectLabel)
+          sharingBlocker(permissionName, neededLevel, sharingLevel, record)
         )
       );
     }
   }
 
-  private static String sharingBlocker(Integer neededLevel, Integer sharingLevel, String objectLabel) {
+  private static String sharingBlocker(
+    String action,
+    Integer neededLevel,
+    Integer sharingLevel,
+    RecordAccessFactTypes.RecordFact record
+  ) {
     String has = sharingLevel <= RecordAccessLevels.NONE
       ? 'No sharing reaches the user: they don\'t own it, the org-wide default doesn\'t open it, and no role, share or group gives access.'
       : 'Sharing gives only ' + RecordAccessLevels.label(sharingLevel) + ' access.';
-    if (neededLevel == RecordAccessLevels.ALL) {
-      return 'Deleting a ' +
-        objectLabel +
-        ' needs full access: ownership, a role above the owner, membership of the owning queue, or Modify All. ' +
+    if (record.isDetail() && action != READ) {
+      return action +
+        ' on a ' +
+        record.objectLabel +
+        ' needs ' +
+        (neededLevel == RecordAccessLevels.READ ? 'Read' : 'Edit') +
+        ' access to its master record. ' +
         has;
     }
-    return RecordAccessLevels.label(neededLevel) +
-      ' needs ' +
-      RecordAccessLevels.label(neededLevel) +
-      ' sharing access. ' +
-      has;
+    if (record.isActivity() && action != READ) {
+      return (action == EDIT ? 'Editing' : 'Deleting') +
+        ' a ' +
+        record.objectLabel +
+        ' someone else owns needs a role above its owner, or Modify All on the related record\'s object. ' +
+        has;
+    }
+    if (action == DELETE_LEVEL) {
+      return 'Deleting a ' +
+        record.objectLabel +
+        ' needs full access: ownership, a role above the owner, membership of the owning queue, a Public Read/Write/Transfer default, or Modify All. ' +
+        has;
+    }
+    return action + ' needs ' + RecordAccessLevels.label(neededLevel) + ' sharing access. ' + has;
   }
 
   private static RecordAccessExplanation.LevelVerdict finish(
@@ -563,6 +652,11 @@ public inherited sharing class RecordAccessExplainer {
   ) {
     level.hasAccess = salesforceSays == true;
     level.engineHasAccess = !level.reasons.isEmpty();
+    setStatus(level);
+    return level;
+  }
+
+  private static void setStatus(RecordAccessExplanation.LevelVerdict level) {
     if (level.hasAccess == level.engineHasAccess) {
       level.status = RecordAccessExplanation.EXPLAINED;
     } else if (level.hasAccess) {
@@ -570,16 +664,108 @@ public inherited sharing class RecordAccessExplainer {
     } else {
       level.status = RecordAccessExplanation.UNEXPLAINED_DENIAL;
     }
-    return level;
+  }
+
+  /** Salesforce gives inactive users no access, whatever their sharing and permissions. */
+  private static void blockInactiveUser(RecordAccessExplanation explanation) {
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      level.reasons.clear();
+      level.blockers.clear();
+      level.blockers.add(
+        new RecordAccessReason(
+          RecordAccessReason.INACTIVE_USER,
+          null,
+          explanation.userName + ' is an inactive user, and inactive users can\'t access any record.'
+        )
+      );
+      level.engineHasAccess = false;
+      setStatus(level);
+    }
+  }
+
+  /**
+   * Keeps the blockers truthful where the engine and Salesforce disagree: it never says "no sharing
+   * reaches the user" when Salesforce shows that something does, and it names the likely cause of a
+   * role-hierarchy reason Salesforce doesn't honour.
+   */
+  private static void reconcileWithSalesforce(
+    RecordAccessExplanation explanation,
+    RecordAccessFactTypes.RecordFact record
+  ) {
+    Boolean missingGrant = false;
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      if (level.status == RecordAccessExplanation.UNEXPLAINED_GRANT) {
+        missingGrant = true;
+        level.blockers.clear();
+        level.blockers.add(
+          new RecordAccessReason(
+            RecordAccessReason.NOT_FOUND,
+            null,
+            'Salesforce allows this, but Access Explainer couldn\'t find what gives the access. It may come from something it doesn\'t read yet, such as a sharing set, a territory or a share group.'
+          )
+        );
+      }
+      if (
+        level.status == RecordAccessExplanation.UNEXPLAINED_DENIAL &&
+        onlyHierarchyGrants(level) &&
+        record.objectApiName.endsWith('__c')
+      ) {
+        level.blockers.add(
+          new RecordAccessReason(
+            RecordAccessReason.HIERARCHY_OFF,
+            null,
+            'Salesforce doesn\'t honour the role-hierarchy reason above. "Grant Access Using Hierarchies" is probably turned off for ' +
+              record.objectLabel +
+              ' (Setup, Sharing Settings).'
+          )
+        );
+      }
+    }
+    if (!missingGrant) {
+      return;
+    }
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      if (level.status != RecordAccessExplanation.EXPLAINED) {
+        continue;
+      }
+      for (RecordAccessReason blocker : level.blockers) {
+        if (blocker.kind == RecordAccessReason.INSUFFICIENT_SHARING) {
+          blocker.summary =
+            level.name +
+            ' is denied by Salesforce. Some of this user\'s sharing comes from something Access Explainer doesn\'t read yet, so it can\'t say exactly which ' +
+            level.name.toLowerCase() +
+            ' access is missing.';
+        }
+      }
+    }
+  }
+
+  private static Boolean onlyHierarchyGrants(RecordAccessExplanation.LevelVerdict level) {
+    Boolean sawHierarchy = false;
+    for (RecordAccessReason reason : level.reasons) {
+      if (reason.level == null) {
+        continue; // object permissions and overrides
+      }
+      if (reason.kind != RecordAccessReason.ROLE_HIERARCHY) {
+        return false;
+      }
+      sawHierarchy = true;
+    }
+    return sawHierarchy;
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Field-level security.
+  // Field-level security, which applies only once the object itself is readable or editable.
 
-  private RecordAccessExplanation.FieldVerdict fieldVerdict(Id userId, String objectApiName, String fieldApiName) {
+  private RecordAccessExplanation.FieldVerdict fieldVerdict(
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.RecordFact record,
+    RecordAccessFactTypes.PermissionFact objectPermissions,
+    String fieldApiName
+  ) {
     RecordAccessFactTypes.FieldPermissionFact permissions = facts.getFieldPermissions(
-      userId,
-      objectApiName,
+      user.id,
+      record.objectApiName,
       fieldApiName
     );
     RecordAccessExplanation.FieldVerdict field = new RecordAccessExplanation.FieldVerdict();
@@ -587,22 +773,42 @@ public inherited sharing class RecordAccessExplainer {
     field.label = permissions.fieldLabel;
     field.isPermissionable = permissions.isPermissionable;
     RecordAccessFactTypes.SalesforceFieldVerdict verdict = facts.getSalesforceFieldVerdict(
-      userId,
-      objectApiName,
+      user.id,
+      record.objectApiName,
       permissions.fieldApiName
     );
     field.canRead = verdict.canRead;
     field.canEdit = verdict.canEdit;
     field.readSources = permissions.readSources;
     field.editSources = permissions.editSources;
-    // Fields outside field-level security (Name, required fields) are always readable; whether
-    // they're editable depends on the field type, so only permissionable fields are checked for edit.
-    Boolean engineRead = !permissions.isPermissionable || permissions.canRead;
-    Boolean agrees =
-      engineRead == field.canRead && (!permissions.isPermissionable || permissions.canEdit == field.canEdit);
+
+    Boolean objectRead =
+      objectPermissions.canRead ||
+      objectPermissions.viewAll ||
+      objectPermissions.modifyAll ||
+      objectPermissions.viewAllData ||
+      objectPermissions.modifyAllData;
+    Boolean objectEdit = objectPermissions.canEdit || objectPermissions.modifyAll || objectPermissions.modifyAllData;
+    if (!objectRead) {
+      field.blocker =
+        'No Read permission on ' +
+        record.objectLabel +
+        ', so none of its fields can be seen, whatever their field-level security.';
+    } else if (!objectEdit && permissions.canEdit) {
+      field.blocker =
+        'No Edit permission on ' +
+        record.objectLabel +
+        ', so its fields can\'t be edited, whatever their field-level security.';
+    }
+    // Fields outside field-level security (Name, required fields) are always readable where the
+    // object is; whether they're editable depends on the field type, so only permissionable fields
+    // are checked for edit.
+    Boolean engineRead = objectRead && (!permissions.isPermissionable || permissions.canRead);
+    Boolean engineEdit = objectEdit && permissions.canEdit;
+    Boolean agrees = engineRead == field.canRead && (!permissions.isPermissionable || engineEdit == field.canEdit);
     if (agrees) {
       field.status = RecordAccessExplanation.EXPLAINED;
-    } else if (field.canRead && !engineRead || field.canEdit && !permissions.canEdit) {
+    } else if (field.canRead && !engineRead || field.canEdit && !engineEdit) {
       field.status = RecordAccessExplanation.UNEXPLAINED_GRANT;
     } else {
       field.status = RecordAccessExplanation.UNEXPLAINED_DENIAL;
@@ -631,14 +837,11 @@ public inherited sharing class RecordAccessExplainer {
     return false;
   }
 
-  private static Boolean isAtOrAbove(Id roleId, Id otherRoleId, Map<Id, RecordAccessFactTypes.RoleFact> roles) {
-    return roleId != null && (roleId == otherRoleId || isAbove(roleId, otherRoleId, roles));
-  }
-
   private static String roleName(Id roleId, Map<Id, RecordAccessFactTypes.RoleFact> roles) {
     return roleId != null && roles.containsKey(roleId) ? roles.get(roleId).name : 'none';
   }
 
+  @TestVisible
   private static String rowCauseLabel(String rowCause) {
     if (ROW_CAUSE_LABELS.containsKey(rowCause)) {
       return ROW_CAUSE_LABELS.get(rowCause);

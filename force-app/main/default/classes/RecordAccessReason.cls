@@ -20,6 +20,9 @@ public inherited sharing class RecordAccessReason {
   public static final String MISSING_OBJECT_PERMISSION = 'MISSING_OBJECT_PERMISSION';
   public static final String INSUFFICIENT_SHARING = 'INSUFFICIENT_SHARING';
   public static final String FIELD_PERMISSION = 'FIELD_PERMISSION';
+  public static final String INACTIVE_USER = 'INACTIVE_USER';
+  public static final String NOT_FOUND = 'NOT_FOUND';
+  public static final String HIERARCHY_OFF = 'HIERARCHY_OFF';
 
   @AuraEnabled
   public String kind;

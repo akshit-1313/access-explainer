@@ -9,6 +9,8 @@ public class RecordAccessFakeFacts implements RecordAccessFacts {
   public Map<Id, RecordAccessFactTypes.UserFact> users = new Map<Id, RecordAccessFactTypes.UserFact>();
   public Map<Id, RecordAccessFactTypes.RecordFact> records = new Map<Id, RecordAccessFactTypes.RecordFact>();
   public Map<String, String> sharingModels = new Map<String, String>();
+  public Map<String, String> externalSharingModels = new Map<String, String>();
+  public Map<Id, List<Id>> managerChains = new Map<Id, List<Id>>();
   public Map<Id, RecordAccessFactTypes.RoleFact> roles = new Map<Id, RecordAccessFactTypes.RoleFact>();
   public Map<Id, Map<Id, RecordAccessFactTypes.GroupFact>> groupsByUser = new Map<Id, Map<Id, RecordAccessFactTypes.GroupFact>>();
   public Map<Id, List<RecordAccessFactTypes.ShareFact>> shares = new Map<Id, List<RecordAccessFactTypes.ShareFact>>();
@@ -168,6 +170,14 @@ public class RecordAccessFakeFacts implements RecordAccessFacts {
 
   public String getInternalSharingModel(String objectApiName) {
     return sharingModels.containsKey(objectApiName) ? sharingModels.get(objectApiName) : 'Private';
+  }
+
+  public String getExternalSharingModel(String objectApiName) {
+    return externalSharingModels.containsKey(objectApiName) ? externalSharingModels.get(objectApiName) : 'Private';
+  }
+
+  public List<Id> getManagerChain(Id userId) {
+    return managerChains.containsKey(userId) ? managerChains.get(userId) : new List<Id>();
   }
 
   public Map<Id, RecordAccessFactTypes.RoleFact> getRoles() {

@@ -14,6 +14,12 @@ public interface RecordAccessFacts {
    */
   String getInternalSharingModel(String objectApiName);
 
+  /** The object's external org-wide default, for partner and customer users, normalised the same way. */
+  String getExternalSharingModel(String objectApiName);
+
+  /** The user's managers, nearest first (User.ManagerId, then that user's manager, and so on). */
+  List<Id> getManagerChain(Id userId);
+
   /** Every role in the org by Id. */
   Map<Id, RecordAccessFactTypes.RoleFact> getRoles();
 

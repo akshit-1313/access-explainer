@@ -22,6 +22,20 @@ public inherited sharing class RecordAccessFactTypes {
     public Id accountId;
     /** The master record of a master-detail child, which has no owner of its own. */
     public Id masterId;
+    /** The master-detail field's "Read access on the master is enough to create, edit and delete". */
+    public Boolean writeRequiresMasterRead = false;
+    /** For Task and Event: the related record (WhatId) and person (WhoId) that control access. */
+    public Id whatId;
+    public Id whoId;
+
+    /** A master-detail child: no owner, sharing comes entirely from the master. */
+    public Boolean isDetail() {
+      return ownerId == null && masterId != null;
+    }
+
+    public Boolean isActivity() {
+      return objectApiName == 'Task' || objectApiName == 'Event';
+    }
 
     public Boolean isOwnedByGroup() {
       return ownerId != null && ownerId.getSObjectType() == Schema.Group.SObjectType;
@@ -74,8 +88,10 @@ public inherited sharing class RecordAccessFactTypes {
     public Boolean isGroup;
     /** The user's role, or the role a Role or RoleAndSubordinates group is for. */
     public Id roleId;
-    /** Group type: Regular, Queue, Role, RoleAndSubordinates, RoleAndSubordinatesInternal, Organization. */
+    /** Group type: Regular, Queue, Role, RoleAndSubordinates, RoleAndSubordinatesInternal, Organization, Manager... */
     public String groupType;
+    /** For Manager and ManagerAndSubordinatesInternal groups: the user the group is built around. */
+    public Id relatedUserId;
   }
 
   /** Object permissions plus the two system permissions that override sharing. */

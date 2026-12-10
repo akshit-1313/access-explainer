@@ -77,7 +77,9 @@ public inherited sharing class RecordAccessNarrator {
     if (!field.editSources.isEmpty()) {
       text += ' Edit access comes from ' + String.join(field.editSources, ', ') + '.';
     }
-    if (!field.canRead) {
+    if (String.isNotBlank(field.blocker)) {
+      text += ' ' + field.blocker;
+    } else if (!field.canRead) {
       text += ' No profile or permission set assigned to them grants it.';
     }
     return text;

@@ -75,6 +75,9 @@ export default class AccessExplanationView extends LightningElement {
       { key: "read", text: `${field.canRead ? "Can see it" : "Can't see it"}${sources(field.readSources)}` },
       { key: "edit", text: `${field.canEdit ? "Can edit it" : "Can't edit it"}${sources(field.editSources)}` }
     ];
+    if (field.blocker) {
+      lines.push({ key: "blocker", text: field.blocker });
+    }
     if (field.status !== "EXPLAINED") {
       lines.push({
         key: "warning",

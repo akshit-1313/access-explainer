@@ -96,5 +96,8 @@ public inherited sharing class RecordAccessExplanation {
     public List<String> editSources = new List<String>();
     @AuraEnabled
     public String status;
+    /** Why the field is hidden or read-only when field-level security isn't the reason. */
+    @AuraEnabled
+    public String blocker;
   }
 }
