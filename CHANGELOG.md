@@ -9,7 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.2.0] - 2026-12-10
 
-Fixes for the gaps found by testing 0.1 in five real production-copy sandboxes.
+Unlocked package version `04tNS000000eqfpYAA`. Fixes for the gaps found by testing 0.1 in five real
+production-copy sandboxes. 280 of 280 demo verdicts agree, in a scratch org and in a Developer Edition
+with this version installed.
 
 ### Added
 

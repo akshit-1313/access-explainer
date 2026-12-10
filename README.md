@@ -76,12 +76,12 @@ profile Standard User"_. When access is denied, it names what's missing instead.
 
 ## Install
 
-Install the unlocked package, v0.1.1, from
-[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000e9CfYAI)
+Install the unlocked package, v0.2.0, from
+[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000eqfpYAA)
 (use `test.salesforce.com` in place of `login.salesforce.com` for a sandbox), or with the CLI:
 
 ```sh
-sf package install --package 04tNS000000e9CfYAI --target-org <your-org> --wait 15
+sf package install --package 04tNS000000eqfpYAA --target-org <your-org> --wait 15
 sf org assign permset --name Access_Explainer_User --target-org <your-org>
 ```
 
