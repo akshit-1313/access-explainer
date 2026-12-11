@@ -94,3 +94,32 @@ Developer Edition with v0.2.0 installed from its package (2026-12-10).
 
 The same check on 2026-12-10, in a Developer Edition org with Agentforce and v0.1.1 installed from
 its package link (not deployed from source), gave the same table: **100 of 100 verdicts agree** (the v0.1 demo, projects only).
+
+## Standard objects and every user
+
+`scripts/demo/seed-standard-records.apex` adds Accounts, Contacts (one private), an Opportunity, a
+Case, a Lead, six Tasks and an Event, owned by the demo users. `scripts/demo/check-standard.sh`
+then compares the engine with Salesforce for **every active user in the org**: the demo users, the
+admins, and Salesforce's own Einstein Agent, integration and Automated Process users.
+
+```sh
+sf apex run --file scripts/demo/seed-standard-records.apex --target-org demo
+scripts/demo/check-standard.sh demo          # add --why to print every reason
+```
+
+Run on 2026-12-11 with v0.2.1 installed from its package:
+
+| Org                                            | Users | Agreement                         |
+| ---------------------------------------------- | ----- | --------------------------------- |
+| Developer Edition with Agentforce              | 15    | 674 of 675                        |
+| Developer Edition scratch org                  | 11    | 494 of 495                        |
+| Developer Edition, one user then made inactive | 1     | 65 of 65 (with the demo projects) |
+
+The one disagreement in each org is Salesforce's _Platform Integration User_, which a
+Salesforce-managed permission set gives View All on Case, but which Salesforce denies Case records.
+The engine reports it as an unexplained denial rather than guess
+([ADR 014](adr/014-automated-process-users-have-full-access.md)).
+
+This run is what found the Task rule in [ADR 013](adr/013-activities-need-every-related-record-readable.md):
+v0.2.0 agreed on 529 of 630 verdicts in the same Developer Edition, and every disagreement was a Task
+or Event read through a related record the user couldn't read, or an Automated Process user.

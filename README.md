@@ -52,6 +52,14 @@ Version 0.2.0 came out of testing 0.1 in five real production-copy sandboxes, wh
 flagged every place the engine was wrong: external users, activities, master-detail deletes,
 inactive users and more. Each fix has a scenario test and, where the demo can show it, a row above.
 
+Version 0.2.1 came out of testing 0.2.0 in a Developer Edition with standard objects (Accounts,
+Contacts, Opportunities, Cases, Leads, Tasks, an Event) and every active user in the org, including
+Salesforce's own Einstein Agent, integration and Automated Process users. That run found a wrong
+rule for Tasks ([ADR 013](docs/adr/013-activities-need-every-related-record-readable.md)) and
+unexplained access for Automated Process users ([ADR 014](docs/adr/014-automated-process-users-have-full-access.md)).
+With 0.2.1 installed, `scripts/demo/check-standard.sh` agrees with Salesforce on **674 of 675**
+verdicts there; the one exception is listed under [Not explained yet](#not-explained-yet).
+
 ## What it explains
 
 Record access needs two layers to agree: **object permissions** (may this user read, edit or delete
@@ -61,13 +69,13 @@ this kind of record at all?) and **sharing** (does this record reach them?).
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                                                                                            |
 | System permissions | View All Data, Modify All Data                                                                                                                                                                  |
-| Ownership          | Owner, queue owner (with how the user is in the queue); inactive users get no access                                                                                                            |
+| Ownership          | Owner, queue owner (with how the user is in the queue); inactive users get no access; Salesforce's Automated Process users get full access                                                      |
 | Org-wide default   | Private, Public Read Only, Public Read/Write, Read/Write/Transfer, Full Access, Controlled by Parent; the external default for partner and customer users, none for guests                      |
 | Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                                                                                                         |
 | Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                                                                                               |
 | Groups             | Public groups (nested), roles, roles and (internal) subordinates, queues, manager groups, All Internal Users, All Partner Users, All Customer Portal Users                                      |
 | Parent records     | Contacts controlled by their Account, Account sharing for Cases, Contacts and Opportunities; master-detail children (edit and delete through the master, View All and Modify All on the master) |
-| Activities         | Tasks and Events: read through the related record or person; edit and delete as owner, above the owner, or with Modify All on the related object                                                |
+| Activities         | Tasks and Events: read through the related record and person when the user can read every one of them; edit and delete as owner, above the owner, or with Modify All on the related object      |
 | Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit, and the object permission it needs                                                           |
 
 Every reason names its source, for example _"A sharing rule gives the public group Demo Support
@@ -76,12 +84,12 @@ profile Standard User"_. When access is denied, it names what's missing instead.
 
 ## Install
 
-Install the unlocked package, v0.2.0, from
-[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000eqfpYAA)
+Install the unlocked package, v0.2.1, from
+[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000esCzYAI)
 (use `test.salesforce.com` in place of `login.salesforce.com` for a sandbox), or with the CLI:
 
 ```sh
-sf package install --package 04tNS000000eqfpYAA --target-org <your-org> --wait 15
+sf package install --package 04tNS000000esCzYAI --target-org <your-org> --wait 15
 sf org assign permset --name Access_Explainer_User --target-org <your-org>
 ```
 
@@ -131,6 +139,11 @@ wrong reason:
 - Restriction rules and scoping rules
 - Experience Cloud sharing sets and share groups
 - Public groups with _Grant Access Using Hierarchies_ (bosses of group members)
+- Shared activities: a Task related to several contacts is read through its main contact (`WhoId`)
+  only
+- Salesforce's _Platform Integration User_: Salesforce denies it Case records although a
+  Salesforce-managed permission set gives it View All on Case
+  ([ADR 014](docs/adr/014-automated-process-users-have-full-access.md))
 - Custom objects with _Grant Access Using Hierarchies_ turned off: shown as a disagreement, with a
   hint that the setting is probably off ([ADR 007](docs/adr/007-role-hierarchy-assumed-for-custom-objects.md),
   [ADR 012](docs/adr/012-blockers-stay-truthful-when-salesforce-disagrees.md))

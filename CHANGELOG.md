@@ -7,6 +7,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Wording for activities: the read reason no longer says a Task's read permission "comes from every
+  user" (an agent repeated it as "Tasks can be read by all users"), and an activity's blocker no
+  longer mentions an org-wide default, which activities don't have.
+
+## [0.2.1] - 2026-12-11
+
+Unlocked package version `04tNS000000esCzYAI`. Fixes for what testing 0.2.0 in a Developer Edition found,
+with standard objects and every active user in the org, Salesforce's own system users included.
+
+### Fixed
+
+- A Task or Event opens through its related records only when the user can read every one of them:
+  Read permission on the related object, plus sharing. 0.2.0 credited access through any one related
+  record, by sharing alone, so a user with no permission on Opportunity was told they could read a
+  Task on an Opportunity (ADR 013, superseding the read rule of ADR 010). The Read blocker now names
+  the related record the user can't read, and why.
+- Salesforce's Automated Process users (_Automated Process_, _Data.com Clean_) have full access to
+  every record; 0.2.0 reported all of it as unexplained (ADR 014).
+- Object labels take the right article: "an Account", "an Event", not "a Account".
+- The note on incomplete reasons named v0.1 and said "this access comes from" even when Salesforce
+  was denying access.
+
+### Added
+
+- `scripts/demo/seed-standard-records.apex` and `scripts/demo/check-standard.sh`: standard-object
+  records owned by the demo users, and a comparison with Salesforce for every active user in the org.
+
 ## [0.2.0] - 2026-12-10
 
 Unlocked package version `04tNS000000eqfpYAA`. Fixes for the gaps found by testing 0.1 in five real
