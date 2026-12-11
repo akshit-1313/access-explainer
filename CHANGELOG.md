@@ -7,11 +7,38 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-11
+
+Unlocked package version `04tNS000000etfJYAQ`. Fixes for the second round of testing in five client
+sandboxes (v0.2.1 explained 1,620 of 1,638 user and record pairs there) and for the edge cases that
+round tried through the agent action.
+
 ### Fixed
 
+- **The action could explain the wrong person.** Asked about an inactive user by name, it searched
+  active users only and explained an active namesake without saying so. It now searches inactive
+  users too, and lists every match, marking inactive ones, when a name is ambiguous.
+- View All and Modify All on Account were passed to Contacts controlled by their Account, which
+  Salesforce doesn't do; the same wrong grant opened Tasks on those Contacts (ADR 015). A regression
+  from 0.2.0.
+- Modify All on an activity's related object opens the activity for reading only; editing or
+  deleting someone else's Task or Event needs a role above its owner (ADR 015, superseding that part
+  of ADR 010).
+- Converted Leads: reading and editing need View and Edit Converted Leads, even with Modify All Data
+  (ADR 016).
+- Campaigns: where Salesforce denies an edit or delete that the user's permissions should allow, and
+  the user isn't a Marketing User (a checkbox on the user record), the blocker says so (ADR 016).
+  Automated Process users follow this rule and the converted-Lead rule too.
+- Reports, Dashboards, Documents, files, Attachments, Notes, Email Messages, Campaign Members and
+  Price Books are refused with where their access comes from, instead of being explained with a
+  made-up org-wide default or called setup objects.
+- Narration: a denial the engine can't explain now lists the reasons it found, so the reader can see
+  which one Salesforce doesn't honour (in the agent's text and on screen). "Full access access" is
+  gone, and the Read/Write/Transfer default is offered only for Leads and Cases.
 - Wording for activities: the read reason no longer says a Task's read permission "comes from every
   user" (an agent repeated it as "Tasks can be read by all users"), and an activity's blocker no
   longer mentions an org-wide default, which activities don't have.
+- The action's description says it answers a handful of records per call (about 6 to 9).
 
 ## [0.2.1] - 2026-12-11
 

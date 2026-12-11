@@ -120,6 +120,10 @@ Salesforce-managed permission set gives View All on Case, but which Salesforce d
 The engine reports it as an unexplained denial rather than guess
 ([ADR 014](adr/014-automated-process-users-have-full-access.md)).
 
+With v0.2.2 (2026-12-11), after the seed script gained a converted Lead and a Campaign: **783 of
+784** in the Developer Edition with Agentforce (15 users), **615 of 616** in the scratch org, and 280
+of 280 on the demo objects in both. The one disagreement is still the Platform Integration User.
+
 This run is what found the Task rule in [ADR 013](adr/013-activities-need-every-related-record-readable.md):
 v0.2.0 agreed on 529 of 630 verdicts in the same Developer Edition, and every disagreement was a Task
 or Event read through a related record the user couldn't read, or an Automated Process user.

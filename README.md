@@ -60,23 +60,33 @@ unexplained access for Automated Process users ([ADR 014](docs/adr/014-automated
 With 0.2.1 installed, `scripts/demo/check-standard.sh` agrees with Salesforce on **674 of 675**
 verdicts there; the one exception is listed under [Not explained yet](#not-explained-yet).
 
+Version 0.2.2 came out of a second round in the five client sandboxes, where 0.2.1 explained
+1,620 of 1,638 user and record pairs (98.9%, up from 92.6% for 0.1.1). The 18 left came from four
+wrong or missing rules: View All and Modify All on Account passed to Contacts, Modify All on an
+activity's related object treated as opening editing
+([ADR 015](docs/adr/015-parent-overrides-reach-detail-records-only.md)), converted Leads and the
+Marketing User checkbox on Campaigns ([ADR 016](docs/adr/016-object-specific-rules-converted-leads-and-campaigns.md));
+three more were the hierarchy hint working as designed. The same round found the agent action
+explaining an active namesake when asked about an inactive user by name, which 0.2.2 fixes.
+
 ## What it explains
 
 Record access needs two layers to agree: **object permissions** (may this user read, edit or delete
 this kind of record at all?) and **sharing** (does this record reach them?).
 
-| Layer              | Explained in v0.2                                                                                                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                                                                                            |
-| System permissions | View All Data, Modify All Data                                                                                                                                                                  |
-| Ownership          | Owner, queue owner (with how the user is in the queue); inactive users get no access; Salesforce's Automated Process users get full access                                                      |
-| Org-wide default   | Private, Public Read Only, Public Read/Write, Read/Write/Transfer, Full Access, Controlled by Parent; the external default for partner and customer users, none for guests                      |
-| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                                                                                                         |
-| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                                                                                               |
-| Groups             | Public groups (nested), roles, roles and (internal) subordinates, queues, manager groups, All Internal Users, All Partner Users, All Customer Portal Users                                      |
-| Parent records     | Contacts controlled by their Account, Account sharing for Cases, Contacts and Opportunities; master-detail children (edit and delete through the master, View All and Modify All on the master) |
-| Activities         | Tasks and Events: read through the related record and person when the user can read every one of them; edit and delete as owner, above the owner, or with Modify All on the related object      |
-| Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit, and the object permission it needs                                                           |
+| Layer              | Explained in v0.2                                                                                                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                                                                                                     |
+| System permissions | View All Data, Modify All Data                                                                                                                                                                           |
+| Ownership          | Owner, queue owner (with how the user is in the queue); inactive users get no access; Salesforce's Automated Process users get full access                                                               |
+| Org-wide default   | Private, Public Read Only, Public Read/Write, Read/Write/Transfer, Full Access, Controlled by Parent; the external default for partner and customer users, none for guests                               |
+| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                                                                                                                  |
+| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                                                                                                        |
+| Groups             | Public groups (nested), roles, roles and (internal) subordinates, queues, manager groups, All Internal Users, All Partner Users, All Customer Portal Users                                               |
+| Parent records     | Contacts controlled by their Account, Account sharing for Cases, Contacts and Opportunities; master-detail children (edit and delete through the master, View All and Modify All on the master's object) |
+| Activities         | Tasks and Events: read through the related record and person when the user can read every one of them; edit and delete as owner or above the owner                                                       |
+| Special cases      | Converted Leads (View and Edit Converted Leads); Campaigns, which only Marketing Users (a checkbox on the user record) may edit; Salesforce's Automated Process users                                    |
+| Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit, and the object permission it needs                                                                    |
 
 Every reason names its source, for example _"A sharing rule gives the public group Demo Support
 Team Read access, and Priya Demo is in it (a direct member)"_ or _"Edit permission on Case comes from
@@ -84,12 +94,12 @@ profile Standard User"_. When access is denied, it names what's missing instead.
 
 ## Install
 
-Install the unlocked package, v0.2.1, from
-[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000esCzYAI)
+Install the unlocked package, v0.2.2, from
+[this link](https://login.salesforce.com/packaging/installPackage.apexp?p0=04tNS000000etfJYAQ)
 (use `test.salesforce.com` in place of `login.salesforce.com` for a sandbox), or with the CLI:
 
 ```sh
-sf package install --package 04tNS000000esCzYAI --target-org <your-org> --wait 15
+sf package install --package 04tNS000000etfJYAQ --target-org <your-org> --wait 15
 sf org assign permset --name Access_Explainer_User --target-org <your-org>
 ```
 
@@ -139,6 +149,9 @@ wrong reason:
 - Restriction rules and scoping rules
 - Experience Cloud sharing sets and share groups
 - Public groups with _Grant Access Using Hierarchies_ (bosses of group members)
+- In one client sandbox, an administrator could edit two managed-package fields that field-level
+  security gives them only Read on; the cause isn't known yet, and the field verdict shows the
+  disagreement
 - Shared activities: a Task related to several contacts is read through its main contact (`WhoId`)
   only
 - Salesforce's _Platform Integration User_: Salesforce denies it Case records although a
@@ -149,7 +162,10 @@ wrong reason:
   [ADR 012](docs/adr/012-blockers-stay-truthful-when-salesforce-disagrees.md))
 
 Setup objects without record sharing (users, profiles, permission sets, custom settings and
-metadata) are refused with a message, not explained.
+metadata) are refused with a message, not explained. So are objects whose access comes from
+something the engine doesn't read yet, with where it comes from: Reports, Dashboards and Documents
+(folder sharing), files (libraries and file sharing), Attachments, Notes and Email Messages (the
+record they belong to), Campaign Members (their Campaign) and Price Books.
 
 ## How it's built
 

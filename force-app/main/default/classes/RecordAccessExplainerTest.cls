@@ -887,10 +887,10 @@ private class RecordAccessExplainerTest {
     assertAllExplained(explain(viewer, lead));
   }
 
-  // Found in four client sandboxes: admins with Modify All Data could only read Campaigns, because
-  // they weren't Marketing Users. A 2026 Developer Edition didn't enforce it (ADR 016).
+  // Found in four client sandboxes, and confirmed in a Developer Edition: admins with Modify All Data
+  // could only read Campaigns, because they weren't Marketing Users (ADR 016).
   @IsTest
-  static void campaignsNeedAMarketingUserWhereTheOrgEnforcesIt() {
+  static void campaignsNeedAMarketingUser() {
     standardOrg();
     org.sharingModels.put('Campaign', 'FullAccess');
     org.grantObject(
@@ -929,7 +929,7 @@ private class RecordAccessExplainerTest {
   }
 
   @IsTest
-  static void campaignsFollowTheUsualRulesWhereTheOrgDoesntEnforceIt() {
+  static void campaignsAreLeftAloneWhereSalesforceAllowsThem() {
     standardOrg();
     org.sharingModels.put('Campaign', 'FullAccess');
     org.grantObject(

@@ -809,8 +809,8 @@ public inherited sharing class RecordAccessExplainer {
   }
 
   /**
-   * Many orgs let only Marketing Users (a checkbox on the user record) change Campaigns, whatever
-   * their permissions. Others don't enforce it, so this applies only where Salesforce denies (ADR 016).
+   * Only Marketing Users (a checkbox on the user record) may change Campaigns, whatever their
+   * permissions. This names that cause where Salesforce denies; it doesn't predict a denial (ADR 016).
    */
   private static void blockNonMarketingUser(RecordAccessExplanation explanation) {
     for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
