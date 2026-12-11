@@ -862,6 +862,9 @@ private class RecordAccessExplainerTest {
     String why = allText(level(explanation, 'Read').blockers);
     Assert.isTrue(why.contains('every one of them'), why);
     Assert.isTrue(why.contains('related record (Opportunity): no Read permission on Opportunity'), why);
+    String editWhy = allText(level(explanation, 'Edit').blockers);
+    Assert.isTrue(editWhy.contains('its related records don\'t open it'), editWhy);
+    Assert.isFalse(editWhy.contains('org-wide default'), 'Activities have no org-wide default: ' + editWhy);
   }
 
   @IsTest

@@ -687,8 +687,11 @@ public inherited sharing class RecordAccessExplainer {
     Integer sharingLevel,
     RecordAccessFactTypes.RecordFact record
   ) {
+    String nothing = record.isActivity()
+      ? 'No access reaches the user: they don\'t own it, their role isn\'t above the owner\'s, and its related records don\'t open it.'
+      : 'No sharing reaches the user: they don\'t own it, the org-wide default doesn\'t open it, and no role, share or group gives access.';
     String has = sharingLevel <= RecordAccessLevels.NONE
-      ? 'No sharing reaches the user: they don\'t own it, the org-wide default doesn\'t open it, and no role, share or group gives access.'
+      ? nothing
       : 'Sharing gives only ' + RecordAccessLevels.label(sharingLevel) + ' access.';
     if (record.isDetail() && action != READ) {
       return action +

@@ -472,7 +472,10 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     String objectApiName
   ) {
     fact.canRead = true;
-    fact.grant('Read', 'every user (activities need no object permission to read)');
+    fact.grant(
+      'Read',
+      'the platform for every user (activities need no object permission to read; sharing decides which ones a user sees)'
+    );
     String permission = objectApiName == 'Task' ? 'PermissionsEditTask' : 'PermissionsEditEvent';
     String permissionLabel = objectApiName == 'Task' ? 'Edit Tasks' : 'Edit Events';
     for (PermissionSetAssignment assignment : assignments) {
