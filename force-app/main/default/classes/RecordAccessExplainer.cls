@@ -37,7 +37,14 @@ public inherited sharing class RecordAccessExplainer {
     'Owner' => 'ownership'
   };
 
+  /** The user type Salesforce gives its own automation user, which has full access to every record. */
+  @TestVisible
+  private static final String AUTOMATED_PROCESS = 'AutomatedProcess';
+
   private final RecordAccessFacts facts;
+
+  /** Why an activity's related records don't open it, set while explaining an activity. */
+  private String activityBlocker;
 
   public RecordAccessExplainer(RecordAccessFacts facts) {
     this.facts = facts;
@@ -67,6 +74,7 @@ public inherited sharing class RecordAccessExplainer {
     RecordAccessFactTypes.SalesforceVerdict verdict = facts.getSalesforceVerdict(user.id, record.id);
     explanation.salesforceMaxAccess = RecordAccessLevels.maxAccessLabel(verdict.maxAccessLevel);
 
+    activityBlocker = null;
     List<RecordAccessReason> grants = sharingGrants(user, record, 0);
     grants.sort(new StrongestFirst());
     explanation.sharingGrants = grants;
@@ -89,8 +97,13 @@ public inherited sharing class RecordAccessExplainer {
       levelVerdict(DELETE_LEVEL, permissions, grants, sharingLevel, deleteNeeds, verdict.canDelete, record)
     );
 
+    if (activityBlocker != null) {
+      explainUnreadableRelated(explanation, activityBlocker);
+    }
     if (user.isActive == false) {
       blockInactiveUser(explanation);
+    } else if (user.userType == AUTOMATED_PROCESS) {
+      grantAutomatedProcess(explanation, record);
     }
     reconcileWithSalesforce(explanation, record);
 
@@ -147,9 +160,18 @@ public inherited sharing class RecordAccessExplainer {
     String sharingModel = sharingModelFor(user, record.objectApiName);
 
     if (record.isActivity()) {
-      // Tasks and Events are reached through the record (WhatId) and person (WhoId) they relate to.
-      addParentGrants(grants, user, record, record.whatId, 'related record', depth);
-      addParentGrants(grants, user, record, record.whoId, 'related person', depth);
+      // Tasks and Events are reached through the record (WhatId) and person (WhoId) they relate to,
+      // and only when the user can read every one of them (ADR 013).
+      List<RecordAccessReason> related = new List<RecordAccessReason>();
+      String unreadable = addParentGrants(related, user, record, record.whatId, 'related record', depth);
+      if (unreadable == null) {
+        unreadable = addParentGrants(related, user, record, record.whoId, 'related person', depth);
+      }
+      if (unreadable == null) {
+        grants.addAll(related);
+      } else if (depth == 0) {
+        activityBlocker = unreadable;
+      }
     } else if (sharingModel == RecordAccessLevels.CONTROLLED_BY_PARENT || record.isDetail()) {
       Id parentId = record.objectApiName == 'Contact' ? record.accountId : record.masterId;
       addParentGrants(grants, user, record, parentId, 'parent', depth);
@@ -206,8 +228,12 @@ public inherited sharing class RecordAccessExplainer {
     return grants;
   }
 
-  /** Access to a parent passes to the child, including View All or Modify All on the parent's object. */
-  private void addParentGrants(
+  /**
+   * Access to a parent passes to the child, including View All or Modify All on the parent's object.
+   * For an activity, returns why the user can't read the related record (no grants are added then),
+   * or null when they can.
+   */
+  private String addParentGrants(
     List<RecordAccessReason> grants,
     RecordAccessFactTypes.UserFact user,
     RecordAccessFactTypes.RecordFact record,
@@ -216,11 +242,19 @@ public inherited sharing class RecordAccessExplainer {
     Integer depth
   ) {
     if (parentId == null || depth >= MAX_PARENT_DEPTH) {
-      return;
+      return null;
     }
     RecordAccessFactTypes.RecordFact parent = facts.getRecord(parentId);
     if (parent == null) {
-      return;
+      return null;
+    }
+    List<RecordAccessReason> parentGrants = sharingGrants(user, parent, depth + 1);
+    RecordAccessFactTypes.PermissionFact parentPermissions = facts.getPermissions(user.id, parent.objectApiName);
+    if (record.isActivity()) {
+      String unreadable = unreadableRelated(record, parent, relation, parentPermissions, parentGrants);
+      if (unreadable != null) {
+        return unreadable;
+      }
     }
     String lead =
       record.objectLabel +
@@ -232,7 +266,7 @@ public inherited sharing class RecordAccessExplainer {
       ', and on the ' +
       parent.objectLabel +
       ': ';
-    for (RecordAccessReason parentGrant : sharingGrants(user, parent, depth + 1)) {
+    for (RecordAccessReason parentGrant : parentGrants) {
       if (record.isActivity() && parentGrant.level > RecordAccessLevels.READ) {
         // Access to the related record opens an activity for reading only; editing or deleting
         // someone else's activity needs a role above its owner or Modify All on the related object.
@@ -240,7 +274,7 @@ public inherited sharing class RecordAccessExplainer {
           new RecordAccessReason(
             RecordAccessReason.PARENT_RECORD,
             RecordAccessLevels.READ,
-            lead + parentGrant.summary + ' For a ' + record.objectLabel + ', that opens reading only.'
+            lead + parentGrant.summary + ' For ' + withArticle(record.objectLabel) + ', that opens reading only.'
           )
         );
         continue;
@@ -249,7 +283,6 @@ public inherited sharing class RecordAccessExplainer {
         new RecordAccessReason(RecordAccessReason.PARENT_RECORD, parentGrant.level, lead + parentGrant.summary)
       );
     }
-    RecordAccessFactTypes.PermissionFact parentPermissions = facts.getPermissions(user.id, parent.objectApiName);
     if (parentPermissions.modifyAll) {
       grants.add(
         new RecordAccessReason(
@@ -281,6 +314,42 @@ public inherited sharing class RecordAccessExplainer {
         )
       );
     }
+    return null;
+  }
+
+  /**
+   * Why the user can't read an activity's related record, or null when they can. Salesforce opens an
+   * activity through its related records only when every one of them is readable: object Read
+   * permission plus sharing, View All or Modify All (ADR 013).
+   */
+  private static String unreadableRelated(
+    RecordAccessFactTypes.RecordFact record,
+    RecordAccessFactTypes.RecordFact parent,
+    String relation,
+    RecordAccessFactTypes.PermissionFact parentPermissions,
+    List<RecordAccessReason> parentGrants
+  ) {
+    if (parentPermissions.viewAllData || parentPermissions.modifyAllData) {
+      return null;
+    }
+    String lead =
+      sentence(withArticle(record.objectLabel)) +
+      ' opens through its related records only when the user can read every one of them, and they can\'t read the ' +
+      relation +
+      ' (' +
+      parent.objectLabel +
+      '): ';
+    if (!parentPermissions.canRead) {
+      return lead + 'no Read permission on ' + parent.objectLabel + '.';
+    }
+    if (
+      parentPermissions.viewAll ||
+      parentPermissions.modifyAll ||
+      highestLevel(parentGrants) >= RecordAccessLevels.READ
+    ) {
+      return null;
+    }
+    return lead + 'no sharing reaches it.';
   }
 
   private void addOwnershipGrants(
@@ -623,23 +692,22 @@ public inherited sharing class RecordAccessExplainer {
       : 'Sharing gives only ' + RecordAccessLevels.label(sharingLevel) + ' access.';
     if (record.isDetail() && action != READ) {
       return action +
-        ' on a ' +
-        record.objectLabel +
+        ' on ' +
+        withArticle(record.objectLabel) +
         ' needs ' +
         (neededLevel == RecordAccessLevels.READ ? 'Read' : 'Edit') +
         ' access to its master record. ' +
         has;
     }
     if (record.isActivity() && action != READ) {
-      return (action == EDIT ? 'Editing' : 'Deleting') +
-        ' a ' +
-        record.objectLabel +
+      return (action == EDIT ? 'Editing ' : 'Deleting ') +
+        withArticle(record.objectLabel) +
         ' someone else owns needs a role above its owner, or Modify All on the related record\'s object. ' +
         has;
     }
     if (action == DELETE_LEVEL) {
-      return 'Deleting a ' +
-        record.objectLabel +
+      return 'Deleting ' +
+        withArticle(record.objectLabel) +
         ' needs full access: ownership, a role above the owner, membership of the owning queue, a Public Read/Write/Transfer default, or Modify All. ' +
         has;
     }
@@ -663,6 +731,47 @@ public inherited sharing class RecordAccessExplainer {
       level.status = RecordAccessExplanation.UNEXPLAINED_GRANT;
     } else {
       level.status = RecordAccessExplanation.UNEXPLAINED_DENIAL;
+    }
+  }
+
+  /** For an activity whose related records don't open it, says which one the user can't read. */
+  private static void explainUnreadableRelated(RecordAccessExplanation explanation, String blocker) {
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      if (level.name != READ) {
+        continue;
+      }
+      for (RecordAccessReason reason : level.blockers) {
+        if (reason.kind == RecordAccessReason.INSUFFICIENT_SHARING) {
+          reason.summary = blocker;
+        }
+      }
+    }
+  }
+
+  /**
+   * Salesforce gives its Automated Process users (the user type that runs platform automation, such
+   * as Automated Process and Data.com Clean) full access to every record, with no profile permission
+   * or sharing behind it. Observed in UserRecordAccess for private and public objects alike.
+   */
+  private static void grantAutomatedProcess(
+    RecordAccessExplanation explanation,
+    RecordAccessFactTypes.RecordFact record
+  ) {
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      level.reasons.clear();
+      level.blockers.clear();
+      level.reasons.add(
+        new RecordAccessReason(
+          RecordAccessReason.SYSTEM_USER,
+          null,
+          explanation.userName +
+            ' has the Automated Process user type, which Salesforce gives full access to every ' +
+            record.objectLabel +
+            ', with no sharing or object permission behind it.'
+        )
+      );
+      level.engineHasAccess = true;
+      setStatus(level);
     }
   }
 
@@ -782,13 +891,24 @@ public inherited sharing class RecordAccessExplainer {
     field.readSources = permissions.readSources;
     field.editSources = permissions.editSources;
 
+    // Salesforce's Automated Process users read and edit every field, like every record.
+    Boolean systemUser = user.userType == AUTOMATED_PROCESS && user.isActive != false;
+    if (systemUser) {
+      field.readSources = new List<String>{ 'the Automated Process user type' };
+      field.editSources = field.readSources;
+    }
     Boolean objectRead =
+      systemUser ||
       objectPermissions.canRead ||
       objectPermissions.viewAll ||
       objectPermissions.modifyAll ||
       objectPermissions.viewAllData ||
       objectPermissions.modifyAllData;
-    Boolean objectEdit = objectPermissions.canEdit || objectPermissions.modifyAll || objectPermissions.modifyAllData;
+    Boolean objectEdit =
+      systemUser ||
+      objectPermissions.canEdit ||
+      objectPermissions.modifyAll ||
+      objectPermissions.modifyAllData;
     if (!objectRead) {
       field.blocker =
         'No Read permission on ' +
@@ -803,8 +923,8 @@ public inherited sharing class RecordAccessExplainer {
     // Fields outside field-level security (Name, required fields) are always readable where the
     // object is; whether they're editable depends on the field type, so only permissionable fields
     // are checked for edit.
-    Boolean engineRead = objectRead && (!permissions.isPermissionable || permissions.canRead);
-    Boolean engineEdit = objectEdit && permissions.canEdit;
+    Boolean engineRead = objectRead && (systemUser || !permissions.isPermissionable || permissions.canRead);
+    Boolean engineEdit = objectEdit && (systemUser || permissions.canEdit);
     Boolean agrees = engineRead == field.canRead && (!permissions.isPermissionable || engineEdit == field.canEdit);
     if (agrees) {
       field.status = RecordAccessExplanation.EXPLAINED;
@@ -847,6 +967,15 @@ public inherited sharing class RecordAccessExplainer {
       return ROW_CAUSE_LABELS.get(rowCause);
     }
     return 'a share with reason ' + rowCause; // Apex sharing reasons and other custom causes.
+  }
+
+  /** "a Task", "an Account": the label with its indefinite article. */
+  @TestVisible
+  private static String withArticle(String label) {
+    if (String.isBlank(label)) {
+      return label;
+    }
+    return ('AEIO'.contains(label.left(1).toUpperCase()) ? 'an ' : 'a ') + label;
   }
 
   private static String sentence(String text) {

@@ -832,6 +832,115 @@ private class RecordAccessExplainerTest {
     assertAllExplained(explanation);
   }
 
+  // Found in a Developer Edition (2026-12-10): a readable contact doesn't open a Task whose related
+  // Opportunity the user has no permission on, and a readable account doesn't open one whose contact
+  // is private. Salesforce needs every related record readable.
+  private static Id taskOn(Id whatId, Id whoId) {
+    Id task = org.addRecord(Schema.Task.SObjectType, owner);
+    org.records.get(task).whatId = whatId;
+    org.records.get(task).whoId = whoId;
+    return task;
+  }
+
+  @IsTest
+  static void taskNeedsReadPermissionOnEveryRelatedObject() {
+    standardOrg();
+    org.sharingModels.put('Account', 'ReadWrite');
+    org.sharingModels.put('Contact', 'ControlledByParent');
+    org.sharingModels.put('Opportunity', 'ReadWrite');
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    org.grantObject(viewer, 'Contact', 'profile Standard Platform User', CRUD);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id contact = org.addRecord(Schema.Contact.SObjectType, owner);
+    org.records.get(contact).accountId = account;
+    Id task = taskOn(org.addRecord(Schema.Opportunity.SObjectType, owner), contact);
+    org.salesforceSays(viewer, task, false, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+    String why = allText(level(explanation, 'Read').blockers);
+    Assert.isTrue(why.contains('every one of them'), why);
+    Assert.isTrue(why.contains('related record (Opportunity): no Read permission on Opportunity'), why);
+  }
+
+  @IsTest
+  static void taskNeedsSharingOnEveryRelatedRecord() {
+    standardOrg();
+    org.sharingModels.put('Account', 'ReadWrite');
+    org.sharingModels.put('Contact', 'ControlledByParent');
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    org.grantObject(viewer, 'Contact', 'profile Standard User', CRUD);
+    Id privateContact = org.addRecord(Schema.Contact.SObjectType, owner);
+    Id task = taskOn(org.addRecord(Schema.Account.SObjectType, owner), privateContact);
+    org.salesforceSays(viewer, task, false, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+    String why = allText(level(explanation, 'Read').blockers);
+    Assert.isTrue(why.contains('related person (Contact): no sharing reaches it'), why);
+  }
+
+  @IsTest
+  static void taskOpensWhenEveryRelatedRecordIsReadable() {
+    standardOrg();
+    org.sharingModels.put('Account', 'ReadWrite');
+    org.sharingModels.put('Contact', 'ControlledByParent');
+    org.grantObject(viewer, 'Task', 'every user', CRUD);
+    org.grantObject(viewer, 'Contact', 'profile Standard User', CRUD);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id contact = org.addRecord(Schema.Contact.SObjectType, owner);
+    org.records.get(contact).accountId = account;
+    Id task = taskOn(account, contact);
+    org.salesforceSays(viewer, task, true, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, task);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Read').reasons).contains('related person Contact'),
+      'Both relations count'
+    );
+  }
+
+  @IsTest
+  static void managerAboveTheTaskOwnerNeedsNoRelatedRecord() {
+    standardOrg();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Task', 'every user', CRUD);
+    Id task = taskOn(org.addRecord(Schema.Opportunity.SObjectType, owner), null);
+    org.salesforceSays(manager, task, true, true, true);
+
+    assertAllExplained(explain(manager, task));
+  }
+
+  // --- Salesforce's own users -------------------------------------------------------------
+
+  @IsTest
+  static void automatedProcessUsersHaveFullAccess() {
+    standardOrg();
+    Id automation = org.addUser('Automated Process', null);
+    org.users.get(automation).userType = 'AutomatedProcess';
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(automation, account, true, true, true);
+
+    RecordAccessExplanation explanation = explain(automation, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(hasReasonKind(level(explanation, 'Delete').reasons, RecordAccessReason.SYSTEM_USER), 'System user');
+    Assert.isTrue(level(explanation, 'Delete').blockers.isEmpty(), 'No blockers for a user with full access');
+  }
+
+  @IsTest
+  static void labelsTakeTheRightArticle() {
+    Assert.areEqual('an Account', RecordAccessExplainer.withArticle('Account'));
+    Assert.areEqual('an Event', RecordAccessExplainer.withArticle('Event'));
+    Assert.areEqual('an Opportunity', RecordAccessExplainer.withArticle('Opportunity'));
+    Assert.areEqual('a Task', RecordAccessExplainer.withArticle('Task'));
+    Assert.areEqual('a Demo Project', RecordAccessExplainer.withArticle('Demo Project'));
+  }
+
   // --- Master-detail children --------------------------------------------------------------
 
   private static Id detailOf(Id masterId) {
