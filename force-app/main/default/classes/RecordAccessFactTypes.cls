@@ -9,6 +9,8 @@ public inherited sharing class RecordAccessFactTypes {
     public Boolean isActive = true;
     /** Standard for internal users; Experience Cloud and guest users have other types. */
     public String userType = 'Standard';
+    /** The Marketing User checkbox on the user record, which many orgs require for changing Campaigns. */
+    public Boolean isMarketingUser = false;
   }
 
   public class RecordFact {
@@ -27,6 +29,8 @@ public inherited sharing class RecordAccessFactTypes {
     /** For Task and Event: the related record (WhatId) and person (WhoId) that control access. */
     public Id whatId;
     public Id whoId;
+    /** A Lead that has been converted: reading and editing it need View and Edit Converted Leads. */
+    public Boolean isConvertedLead = false;
 
     /** A master-detail child: no owner, sharing comes entirely from the master. */
     public Boolean isDetail() {
@@ -103,6 +107,7 @@ public inherited sharing class RecordAccessFactTypes {
     public Boolean modifyAll = false;
     public Boolean viewAllData = false;
     public Boolean modifyAllData = false;
+    public Boolean viewEditConvertedLeads = false;
     /** Permission name (Read, Edit, Delete, ViewAll, ModifyAll, ViewAllData, ModifyAllData) to sources. */
     public Map<String, List<String>> sources = new Map<String, List<String>>();
     /** Every profile, permission set and permission set group assigned, for blocker messages. */

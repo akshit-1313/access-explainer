@@ -35,7 +35,7 @@ private class ExplainRecordAccessActionTest {
     Account a = AccessExplainerTestUsers.account('AE Action Account 2');
     System.runAs(agent) {
       Assert.isTrue(
-        run('Nobody Called This', a.Id, null)[0].explanation.startsWith('No active user is called'),
+        run('Nobody Called This', a.Id, null)[0].explanation.startsWith('No user is called'),
         'Unknown user'
       );
       Assert.isTrue(
@@ -43,7 +43,7 @@ private class ExplainRecordAccessActionTest {
         'Bad record Id'
       );
       Assert.isTrue(
-        run(String.valueOf(a.Id), a.Id, null)[0].explanation.startsWith('No active user is called'),
+        run(String.valueOf(a.Id), a.Id, null)[0].explanation.startsWith('No user is called'),
         'An Account Id is not a user'
       );
     }
@@ -111,7 +111,42 @@ private class ExplainRecordAccessActionTest {
     Account a = AccessExplainerTestUsers.account('AE Twin Account');
     System.runAs(first) {
       String text = run('Test ' + first.LastName, a.Id, null)[0].explanation;
-      Assert.isTrue(text.startsWith('More than one active user matches'), 'Asks which one: ' + text);
+      Assert.isTrue(text.startsWith('More than one user matches'), 'Asks which one: ' + text);
+    }
+  }
+
+  // Found in a client sandbox: asked about an inactive user by name, v0.2.1 explained a different,
+  // active user with the same name, because the lookup searched active users only.
+  @IsTest
+  static void neverSwapsAnInactiveUserForAnActiveNamesake() {
+    User asker = AccessExplainerTestUsers.create('aeasker', true);
+    User active = AccessExplainerTestUsers.create('aeactive', false);
+    User inactive = AccessExplainerTestUsers.create('aegone', false);
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      inactive.LastName = active.LastName;
+      inactive.IsActive = false;
+      update inactive;
+    }
+    Account a = AccessExplainerTestUsers.account('AE Namesake Account');
+    System.runAs(asker) {
+      String text = run('Test ' + active.LastName, a.Id, null)[0].explanation;
+      Assert.isTrue(text.startsWith('More than one user matches'), 'Asks which one: ' + text);
+      Assert.isTrue(text.contains('(inactive)'), 'Says which one is inactive: ' + text);
+    }
+  }
+
+  @IsTest
+  static void findsAnInactiveUserByName() {
+    User asker = AccessExplainerTestUsers.create('aeasker2', true);
+    User inactive = AccessExplainerTestUsers.create('aegone2', false);
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      inactive.IsActive = false;
+      update inactive;
+    }
+    Account a = AccessExplainerTestUsers.account('AE Inactive Account');
+    System.runAs(asker) {
+      String text = run('Test ' + inactive.LastName, a.Id, null)[0].explanation;
+      Assert.isTrue(text.contains('is an inactive user'), 'Explains the inactive user: ' + text);
     }
   }
 }

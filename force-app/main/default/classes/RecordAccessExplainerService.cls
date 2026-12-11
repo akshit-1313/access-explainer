@@ -34,6 +34,27 @@ public with sharing class RecordAccessExplainerService {
     'QueueSobject'
   };
 
+  /**
+   * Objects with record access the engine doesn't model yet, and where that access comes from.
+   * They are refused instead of explained with an org-wide default they don't have.
+   */
+  @TestVisible
+  private static final Map<String, String> NOT_EXPLAINED_YET = new Map<String, String>{
+    'Report' => 'the sharing of the folder it is in',
+    'Dashboard' => 'the sharing of the folder it is in',
+    'Document' => 'the sharing of the folder it is in',
+    'Folder' => 'folder sharing',
+    'ContentDocument' => 'library membership and file sharing',
+    'ContentVersion' => 'library membership and file sharing',
+    'ContentNote' => 'library membership and file sharing',
+    'Attachment' => 'the record it is attached to',
+    'Note' => 'the record it belongs to',
+    'EmailMessage' => 'the record it belongs to',
+    'CampaignMember' => 'its Campaign',
+    'Pricebook2' => 'price book sharing',
+    'PricebookEntry' => 'its price book'
+  };
+
   public static RecordAccessExplanation explain(Id userId, Id recordId, String fieldApiName) {
     return explain(userId, recordId, fieldApiName, facts());
   }
@@ -54,11 +75,9 @@ public with sharing class RecordAccessExplainerService {
     if (recordId == null) {
       throw new AccessExplainerException('Choose a record to explain access to.');
     }
-    if (!isExplainable(recordId.getSObjectType())) {
-      throw new AccessExplainerException(
-        recordId.getSObjectType().getDescribe().getLabel() +
-        ' is a setup object without record sharing. Access Explainer explains records of objects that have an owner, a parent record or an org-wide default.'
-      );
+    String refusal = refusalFor(recordId.getSObjectType());
+    if (refusal != null) {
+      throw new AccessExplainerException(refusal);
     }
     String field = String.isBlank(fieldApiName) ? null : fieldApiName.trim();
     if (field != null && !fieldExists(recordId, field)) {
@@ -80,6 +99,31 @@ public with sharing class RecordAccessExplainerService {
   /** A new facts instance; callers that explain several records can reuse it. */
   public static RecordAccessFacts facts() {
     return factsOverride != null ? factsOverride : new RecordAccessSoqlFacts();
+  }
+
+  /** Why records of this object can't be explained, or null when they can. */
+  @TestVisible
+  private static String refusalFor(Schema.SObjectType type) {
+    Schema.DescribeSObjectResult describe = type.getDescribe();
+    String name = describe.getName();
+    String label = describe.getLabel();
+    if (SETUP_OBJECTS.contains(name) || describe.isCustomSetting() || name.endsWith('__mdt')) {
+      return label +
+        ' is a setup object without record sharing. Access Explainer explains records of objects that have an owner, a parent record or an org-wide default.';
+    }
+    if (NOT_EXPLAINED_YET.containsKey(name)) {
+      return 'Access Explainer doesn\'t explain ' +
+        label +
+        ' records yet: their access comes from ' +
+        NOT_EXPLAINED_YET.get(name) +
+        ', which it doesn\'t read.';
+    }
+    if (!isExplainable(type)) {
+      return 'Access Explainer doesn\'t explain ' +
+        label +
+        ' records yet: the object has no owner or master-detail parent for it to follow.';
+    }
+    return null;
   }
 
   /** Objects with sharing: an owner, a master-detail parent, or a sharing model of their own. */

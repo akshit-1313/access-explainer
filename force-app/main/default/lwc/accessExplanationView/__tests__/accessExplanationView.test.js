@@ -59,6 +59,16 @@ describe("c-access-explanation-view", () => {
     ]);
   });
 
+  it("lists the reasons found for a denial Salesforce doesn't explain", () => {
+    const explanation = clone();
+    explanation.levels[1].status = "UNEXPLAINED_DENIAL";
+    explanation.levels[1].reasons = [{ kind: "PARENT_RECORD", summary: "Modify All on Account gives full access." }];
+    explanation.levels[1].blockers = [];
+    const element = render(explanation);
+    expect(element.shadowRoot.textContent).toContain("Reasons found, which Salesforce doesn't honour");
+    expect(texts(element, ".level-item")).toContain("Modify All on Account gives full access.");
+  });
+
   it("flags inactive users", () => {
     const explanation = clone();
     explanation.userIsActive = false;

@@ -41,6 +41,9 @@ public inherited sharing class RecordAccessExplainer {
   @TestVisible
   private static final String AUTOMATED_PROCESS = 'AutomatedProcess';
 
+  /** The only objects whose org-wide default can be Public Read/Write/Transfer. */
+  private static final Set<String> TRANSFER_OBJECTS = new Set<String>{ 'Lead', 'Case' };
+
   private final RecordAccessFacts facts;
 
   /** Why an activity's related records don't open it, set while explaining an activity. */
@@ -99,6 +102,12 @@ public inherited sharing class RecordAccessExplainer {
 
     if (activityBlocker != null) {
       explainUnreadableRelated(explanation, activityBlocker);
+    }
+    if (record.isConvertedLead && !permissions.viewEditConvertedLeads) {
+      blockConvertedLead(explanation, permissions);
+    }
+    if (record.objectApiName == 'Campaign' && user.isMarketingUser != true) {
+      blockNonMarketingUser(explanation);
     }
     if (user.isActive == false) {
       blockInactiveUser(explanation);
@@ -196,8 +205,8 @@ public inherited sharing class RecordAccessExplainer {
               ', so every ' +
               (external ? 'partner and customer' : 'internal') +
               ' user gets ' +
-              RecordAccessLevels.label(defaultLevel) +
-              ' access.'
+              RecordAccessLevels.accessPhrase(defaultLevel) +
+              '.'
           )
         );
       }
@@ -269,7 +278,7 @@ public inherited sharing class RecordAccessExplainer {
     for (RecordAccessReason parentGrant : parentGrants) {
       if (record.isActivity() && parentGrant.level > RecordAccessLevels.READ) {
         // Access to the related record opens an activity for reading only; editing or deleting
-        // someone else's activity needs a role above its owner or Modify All on the related object.
+        // someone else's activity needs a role above its owner (ADR 015).
         grants.add(
           new RecordAccessReason(
             RecordAccessReason.PARENT_RECORD,
@@ -282,6 +291,32 @@ public inherited sharing class RecordAccessExplainer {
       grants.add(
         new RecordAccessReason(RecordAccessReason.PARENT_RECORD, parentGrant.level, lead + parentGrant.summary)
       );
+    }
+    // View All and Modify All on the parent's object reach a master-detail child (ADR 011), and open
+    // an activity for reading only. They don't reach a Contact through its Account (ADR 015).
+    if (!record.isDetail() && !record.isActivity()) {
+      return null;
+    }
+    if (record.isActivity() && (parentPermissions.modifyAll || parentPermissions.viewAll)) {
+      String permission = parentPermissions.modifyAll ? 'ModifyAll' : 'ViewAll';
+      grants.add(
+        new RecordAccessReason(
+          RecordAccessReason.PARENT_RECORD,
+          RecordAccessLevels.READ,
+          lead +
+            (parentPermissions.modifyAll ? 'Modify All' : 'View All') +
+            ' on ' +
+            parent.objectLabel +
+            ' (from ' +
+            joinSources(parentPermissions.sourcesOf(permission)) +
+            ') opens every ' +
+            parent.objectLabel +
+            '. For ' +
+            withArticle(record.objectLabel) +
+            ', that opens reading only.'
+        )
+      );
+      return null;
     }
     if (parentPermissions.modifyAll) {
       grants.add(
@@ -438,7 +473,7 @@ public inherited sharing class RecordAccessExplainer {
             kind,
             share.level,
             sentence(
-              lead + cause + ' gives ' + user.name + ' ' + RecordAccessLevels.label(share.level) + ' access directly.'
+              lead + cause + ' gives ' + user.name + ' ' + RecordAccessLevels.accessPhrase(share.level) + ' directly.'
             )
           )
         );
@@ -454,8 +489,8 @@ public inherited sharing class RecordAccessExplainer {
                 ' gives the ' +
                 grantee.label +
                 ' ' +
-                RecordAccessLevels.label(share.level) +
-                ' access, and ' +
+                RecordAccessLevels.accessPhrase(share.level) +
+                ', and ' +
                 user.name +
                 ' is in it (' +
                 grantee.via +
@@ -494,8 +529,8 @@ public inherited sharing class RecordAccessExplainer {
                 (grantee.isGroup ? 'the ' : '') +
                 grantee.label +
                 ' ' +
-                RecordAccessLevels.label(share.level) +
-                ' access, and ' +
+                RecordAccessLevels.accessPhrase(share.level) +
+                ', and ' +
                 reach.substringAfter(':') +
                 '.'
             )
@@ -692,7 +727,7 @@ public inherited sharing class RecordAccessExplainer {
       : 'No sharing reaches the user: they don\'t own it, the org-wide default doesn\'t open it, and no role, share or group gives access.';
     String has = sharingLevel <= RecordAccessLevels.NONE
       ? nothing
-      : 'Sharing gives only ' + RecordAccessLevels.label(sharingLevel) + ' access.';
+      : 'Sharing gives only ' + RecordAccessLevels.accessPhrase(sharingLevel) + '.';
     if (record.isDetail() && action != READ) {
       return action +
         ' on ' +
@@ -705,13 +740,15 @@ public inherited sharing class RecordAccessExplainer {
     if (record.isActivity() && action != READ) {
       return (action == EDIT ? 'Editing ' : 'Deleting ') +
         withArticle(record.objectLabel) +
-        ' someone else owns needs a role above its owner, or Modify All on the related record\'s object. ' +
+        ' someone else owns needs a role above its owner. ' +
         has;
     }
     if (action == DELETE_LEVEL) {
       return 'Deleting ' +
         withArticle(record.objectLabel) +
-        ' needs full access: ownership, a role above the owner, membership of the owning queue, a Public Read/Write/Transfer default, or Modify All. ' +
+        ' needs full access: ownership, a role above the owner, membership of the owning queue, ' +
+        (TRANSFER_OBJECTS.contains(record.objectApiName) ? 'a Public Read/Write/Transfer default, ' : '') +
+        'or Modify All. ' +
         has;
     }
     return action + ' needs ' + RecordAccessLevels.label(neededLevel) + ' sharing access. ' + has;
@@ -734,6 +771,62 @@ public inherited sharing class RecordAccessExplainer {
       level.status = RecordAccessExplanation.UNEXPLAINED_GRANT;
     } else {
       level.status = RecordAccessExplanation.UNEXPLAINED_DENIAL;
+    }
+  }
+
+  /**
+   * A converted Lead can be read and edited only with the View and Edit Converted Leads permission,
+   * even with Modify All Data; deleting it follows the usual rules (ADR 016).
+   */
+  private static void blockConvertedLead(
+    RecordAccessExplanation explanation,
+    RecordAccessFactTypes.PermissionFact permissions
+  ) {
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      if (level.name == DELETE_LEVEL) {
+        continue;
+      }
+      level.reasons.clear();
+      level.blockers.clear();
+      level.blockers.add(
+        new RecordAccessReason(
+          RecordAccessReason.CONVERTED_LEAD,
+          null,
+          'This Lead has been converted. ' +
+            (level.name == READ ? 'Reading' : 'Editing') +
+            ' a converted Lead needs the View and Edit Converted Leads permission, even with Modify All Data, and none of ' +
+            joinSources(permissions.assigned) +
+            ' grants it.'
+        )
+      );
+      level.engineHasAccess = false;
+      setStatus(level);
+    }
+  }
+
+  /**
+   * Many orgs let only Marketing Users (a checkbox on the user record) change Campaigns, whatever
+   * their permissions. Others don't enforce it, so this applies only where Salesforce denies (ADR 016).
+   */
+  private static void blockNonMarketingUser(RecordAccessExplanation explanation) {
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      if (level.name == READ || level.hasAccess || !level.engineHasAccess) {
+        continue;
+      }
+      level.reasons.clear();
+      level.blockers.clear();
+      level.blockers.add(
+        new RecordAccessReason(
+          RecordAccessReason.MARKETING_USER,
+          null,
+          explanation.userName +
+            ' isn\'t a Marketing User (a checkbox on the user record), and this org lets only Marketing Users ' +
+            (level.name == EDIT ? 'edit' : 'delete') +
+            ' Campaigns, even with Modify All Data.'
+        )
+      );
+      level.engineHasAccess = false;
+      setStatus(level);
     }
   }
 

@@ -33,13 +33,22 @@ export default class AccessExplanationView extends LightningElement {
   get levels() {
     return (this.explanation.levels || []).map((level) => {
       const text = LEVEL_TEXT[level.name] || { yes: `Can ${level.name}`, no: `Can't ${level.name}` };
-      const items = (level.hasAccess ? level.reasons : level.blockers) || [];
+      const deniedDespiteReasons = level.status === "UNEXPLAINED_DENIAL";
+      // For a denial the engine can't explain, show the reasons it found as well, so the reader can
+      // see which one Salesforce doesn't honour.
+      const items = deniedDespiteReasons
+        ? [...(level.reasons || []), ...(level.blockers || [])]
+        : (level.hasAccess ? level.reasons : level.blockers) || [];
       return {
         key: level.name,
         heading: level.hasAccess ? text.yes : text.no,
         iconName: level.hasAccess ? "utility:success" : "utility:ban",
         iconVariant: level.hasAccess ? "success" : "error",
-        itemsHeading: level.hasAccess ? "Because" : "Blocked by",
+        itemsHeading: deniedDespiteReasons
+          ? "Reasons found, which Salesforce doesn't honour"
+          : level.hasAccess
+            ? "Because"
+            : "Blocked by",
         items: items.map((item, index) => ({ key: `${level.name}-${index}`, text: item.summary })),
         hasItems: items.length > 0,
         warning: this.warningFor(level)

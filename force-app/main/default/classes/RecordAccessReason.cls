@@ -24,6 +24,8 @@ public inherited sharing class RecordAccessReason {
   public static final String NOT_FOUND = 'NOT_FOUND';
   public static final String HIERARCHY_OFF = 'HIERARCHY_OFF';
   public static final String SYSTEM_USER = 'SYSTEM_USER';
+  public static final String CONVERTED_LEAD = 'CONVERTED_LEAD';
+  public static final String MARKETING_USER = 'MARKETING_USER';
 
   @AuraEnabled
   public String kind;

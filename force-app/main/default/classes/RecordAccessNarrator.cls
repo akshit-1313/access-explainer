@@ -51,8 +51,17 @@ public inherited sharing class RecordAccessNarrator {
       return 'Can ' + action + ' because: ' + String.join(reasons, ' ');
     }
     List<String> blockers = summaries(level.blockers);
+    if (level.status == RecordAccessExplanation.UNEXPLAINED_DENIAL) {
+      // Show what the engine found, so the reader can see which reason Salesforce doesn't honour.
+      String text =
+        'Can\'t ' +
+        action +
+        ': Salesforce denies it, although these reasons found should allow it: ' +
+        String.join(summaries(level.reasons), ' ');
+      return blockers.isEmpty() ? text : text + ' ' + String.join(blockers, ' ');
+    }
     if (blockers.isEmpty()) {
-      return 'Can\'t ' + action + ': Salesforce denies it, although the reasons found should allow it.';
+      return 'Can\'t ' + action + ': Salesforce denies it.';
     }
     return 'Can\'t ' + action + ': ' + String.join(blockers, ' ');
   }

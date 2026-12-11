@@ -57,7 +57,7 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
 
   public RecordAccessFactTypes.UserFact getUser(Id userId) {
     List<User> users = [
-      SELECT Id, Name, UserRoleId, IsActive, UserType
+      SELECT Id, Name, UserRoleId, IsActive, UserType, UserPermissionsMarketingUser
       FROM User
       WHERE Id = :userId
       WITH SYSTEM_MODE
@@ -72,6 +72,7 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     fact.roleId = users[0].UserRoleId;
     fact.isActive = users[0].IsActive;
     fact.userType = users[0].UserType;
+    fact.isMarketingUser = users[0].UserPermissionsMarketingUser;
     return fact;
   }
 
@@ -97,6 +98,10 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     if (isActivity) {
       selected.add('WhatId');
       selected.add('WhoId');
+    }
+    Boolean isLead = objectApiName == 'Lead';
+    if (isLead) {
+      selected.add('IsConverted');
     }
 
     // Field and object names come from the describe, never from input, and the Id is a bind variable.
@@ -134,6 +139,9 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     if (isActivity) {
       fact.whatId = (Id) row.get('WhatId');
       fact.whoId = (Id) row.get('WhoId');
+    }
+    if (isLead) {
+      fact.isConvertedLead = row.get('IsConverted') == true;
     }
     return fact;
   }
@@ -419,6 +427,10 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
       if (assignment.PermissionSet.PermissionsModifyAllData) {
         fact.modifyAllData = true;
         fact.grant('ModifyAllData', source);
+      }
+      if (assignment.PermissionSet.PermissionsAllowViewEditConvertedLeads) {
+        fact.viewEditConvertedLeads = true;
+        fact.grant('ViewEditConvertedLeads', source);
       }
     }
     for (ObjectPermissions permissions : [
@@ -713,6 +725,7 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
             PermissionSet.Profile.Name,
             PermissionSet.PermissionsViewAllData,
             PermissionSet.PermissionsModifyAllData,
+            PermissionSet.PermissionsAllowViewEditConvertedLeads,
             PermissionSet.PermissionsEditTask,
             PermissionSet.PermissionsEditEvent
           FROM PermissionSetAssignment

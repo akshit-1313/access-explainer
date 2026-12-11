@@ -142,6 +142,9 @@ public class RecordAccessFakeFacts implements RecordAccessFacts {
         when 'ModifyAllData' {
           fact.modifyAllData = true;
         }
+        when 'ViewEditConvertedLeads' {
+          fact.viewEditConvertedLeads = true;
+        }
       }
     }
     permissions.put(key, fact);

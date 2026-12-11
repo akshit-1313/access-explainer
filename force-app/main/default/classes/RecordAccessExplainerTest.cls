@@ -789,22 +789,145 @@ private class RecordAccessExplainerTest {
   }
 
   @IsTest
-  static void modifyAllOnTheRelatedObjectOpensSomeoneElsesTask() {
+  // ADR 010 said Modify All on the related object lets a user edit someone else's Task. Client
+  // sandboxes and the Developer Edition showed Read only (ADR 015).
+  static void modifyAllOnTheRelatedObjectOpensSomeoneElsesTaskForReadingOnly() {
     standardOrg();
     org.grantObject(viewer, 'Task', 'every user', CRUD);
     org.grantObject(viewer, 'Account', 'permission set Account Admin', new List<String>{ 'ModifyAll' });
     Id account = org.addRecord(Schema.Account.SObjectType, owner);
     Id task = org.addRecord(Schema.Task.SObjectType, owner);
     org.records.get(task).whatId = account;
-    org.salesforceSays(viewer, task, true, true, true);
+    org.salesforceSays(viewer, task, true, false, false);
 
     RecordAccessExplanation explanation = explain(viewer, task);
 
     assertAllExplained(explanation);
-    Assert.isTrue(
-      allText(level(explanation, 'Edit').reasons).contains('Modify All on Account'),
-      allText(level(explanation, 'Edit').reasons)
+    String why = allText(level(explanation, 'Read').reasons);
+    Assert.isTrue(why.contains('Modify All on Account') && why.contains('reading only'), why);
+    String editWhy = allText(level(explanation, 'Edit').blockers);
+    Assert.isFalse(editWhy.contains('Modify All'), 'The blocker no longer offers Modify All: ' + editWhy);
+  }
+
+  // Found in client sandboxes: View All or Modify All on Account was passed to Contacts controlled
+  // by their Account, which Salesforce doesn't do (ADR 015).
+  @IsTest
+  static void contactsDontInheritTheAccountsModifyAll() {
+    standardOrg();
+    org.sharingModels.put('Contact', 'ControlledByParent');
+    org.grantObject(viewer, 'Account', 'permission set Account Admin', new List<String>{ 'ModifyAll' });
+    org.grantObject(viewer, 'Contact', 'profile Standard User', CRUD);
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id contact = org.addRecord(Schema.Contact.SObjectType, owner);
+    org.records.get(contact).accountId = account;
+    org.salesforceSays(viewer, contact, false, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, contact);
+
+    assertAllExplained(explanation);
+    Assert.isFalse(
+      allText(explanation.sharingGrants).contains('Modify All on Account'),
+      'No grant from the Account\'s Modify All: ' + allText(explanation.sharingGrants)
     );
+  }
+
+  // --- Object-specific rules ---------------------------------------------------------------
+
+  @IsTest
+  static void convertedLeadsNeedViewAndEditConvertedLeads() {
+    standardOrg();
+    org.grantObject(
+      viewer,
+      'Lead',
+      'profile System Administrator',
+      new List<String>{ 'Read', 'Edit', 'Delete', 'ModifyAllData' }
+    );
+    Id lead = org.addRecord(Schema.Lead.SObjectType, owner);
+    org.records.get(lead).isConvertedLead = true;
+    org.salesforceSays(viewer, lead, false, false, true);
+
+    RecordAccessExplanation explanation = explain(viewer, lead);
+
+    assertAllExplained(explanation);
+    String why = allText(level(explanation, 'Read').blockers);
+    Assert.isTrue(why.contains('View and Edit Converted Leads'), why);
+    Assert.isTrue(level(explanation, 'Delete').hasAccess, 'Deleting follows the usual rules');
+  }
+
+  @IsTest
+  static void viewAndEditConvertedLeadsOpensAConvertedLead() {
+    standardOrg();
+    org.grantObject(
+      viewer,
+      'Lead',
+      'profile System Administrator',
+      new List<String>{ 'Read', 'Edit', 'Delete', 'ModifyAllData', 'ViewEditConvertedLeads' }
+    );
+    Id lead = org.addRecord(Schema.Lead.SObjectType, owner);
+    org.records.get(lead).isConvertedLead = true;
+    org.salesforceSays(viewer, lead, true, true, true);
+
+    assertAllExplained(explain(viewer, lead));
+  }
+
+  // Found in four client sandboxes: admins with Modify All Data could only read Campaigns, because
+  // they weren't Marketing Users. A 2026 Developer Edition didn't enforce it (ADR 016).
+  @IsTest
+  static void campaignsNeedAMarketingUserWhereTheOrgEnforcesIt() {
+    standardOrg();
+    org.sharingModels.put('Campaign', 'FullAccess');
+    org.grantObject(
+      viewer,
+      'Campaign',
+      'profile System Administrator',
+      new List<String>{ 'Read', 'Edit', 'Delete', 'ModifyAllData' }
+    );
+    Id campaign = org.addRecord(Schema.Campaign.SObjectType, owner);
+    org.salesforceSays(viewer, campaign, true, false, false);
+
+    RecordAccessExplanation explanation = explain(viewer, campaign);
+
+    assertAllExplained(explanation);
+    String why = allText(level(explanation, 'Edit').blockers);
+    Assert.isTrue(why.contains('isn\'t a Marketing User'), why);
+    Assert.isTrue(
+      allText(level(explanation, 'Read').reasons).contains('gets full access.'),
+      'No "Full access access": ' + allText(level(explanation, 'Read').reasons)
+    );
+  }
+
+  @IsTest
+  static void campaignsFollowTheUsualRulesWhereTheOrgDoesntEnforceIt() {
+    standardOrg();
+    org.sharingModels.put('Campaign', 'FullAccess');
+    org.grantObject(
+      viewer,
+      'Campaign',
+      'profile System Administrator',
+      new List<String>{ 'Read', 'Edit', 'Delete', 'ModifyAllData' }
+    );
+    Id campaign = org.addRecord(Schema.Campaign.SObjectType, owner);
+    org.salesforceSays(viewer, campaign, true, true, true);
+
+    RecordAccessExplanation explanation = explain(viewer, campaign);
+
+    assertAllExplained(explanation);
+    Assert.isFalse(hasReasonKind(level(explanation, 'Edit').blockers, RecordAccessReason.MARKETING_USER), 'No blocker');
+  }
+
+  @IsTest
+  static void onlyLeadsAndCasesOfferTheTransferDefault() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.salesforceSays(viewer, account, false, false, false);
+    String accountWhy = allText(level(explain(viewer, account), 'Delete').blockers);
+    Assert.isFalse(accountWhy.contains('Transfer'), accountWhy);
+
+    org.grantObject(viewer, 'Lead', 'profile Standard User', CRUD);
+    Id lead = org.addRecord(Schema.Lead.SObjectType, owner);
+    org.salesforceSays(viewer, lead, false, false, false);
+    String leadWhy = allText(level(explain(viewer, lead), 'Delete').blockers);
+    Assert.isTrue(leadWhy.contains('a Public Read/Write/Transfer default'), leadWhy);
   }
 
   @IsTest

@@ -87,6 +87,11 @@ public inherited sharing class RecordAccessLevels {
     }
   }
 
+  /** "Read access", "Edit access", "full access": the level as a noun phrase, for sentences. */
+  public static String accessPhrase(Integer level) {
+    return level != null && level >= ALL ? 'full access' : label(level) + ' access';
+  }
+
   public static String label(Integer level) {
     if (level == null || level <= NONE) {
       return 'None';

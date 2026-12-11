@@ -44,7 +44,7 @@ public with sharing class ExplainRecordAccessAction {
 
   @InvocableMethod(
     label='Explain Record Access'
-    description='Explains why a specific user can or cannot read, edit or delete a specific Salesforce record, and optionally see or edit one of its fields. Use it for questions like "Why can\'t Priya see this case?" or "Who gave Rahul edit access to this account?". Covers ownership, org-wide defaults, role hierarchy, sharing rules, manual shares, queues, account sharing, permission sets, profiles and field-level security.'
+    description='Explains why a specific user can or cannot read, edit or delete a specific Salesforce record, and optionally see or edit one of its fields. Use it for questions like "Why can\'t Priya see this case?" or "Who gave Rahul edit access to this account?". Covers ownership, org-wide defaults, role hierarchy, sharing rules, manual shares, queues, account sharing, permission sets, profiles and field-level security. Each call answers a handful of user and record pairs (about 6 to 9); ask about more in separate calls.'
     category='Access Explainer'
   )
   public static List<Result> explain(List<Request> requests) {
@@ -96,7 +96,11 @@ public with sharing class ExplainRecordAccessAction {
   private class UserLookupException extends Exception {
   }
 
-  /** Accepts a user Id, a username, or a full name; refuses ambiguous names instead of guessing. */
+  /**
+   * Accepts a user Id, a username, or a full name; refuses ambiguous names instead of guessing.
+   * Inactive users are searched too: an inactive user asked about by name must never be silently
+   * swapped for an active user with the same name.
+   */
   @TestVisible
   private static Id resolveUser(String userText) {
     String value = userText == null ? '' : userText.trim();
@@ -112,28 +116,22 @@ public with sharing class ExplainRecordAccessAction {
       }
     }
     List<User> matches = [
-      SELECT Id, Name, Username
+      SELECT Id, Name, Username, IsActive
       FROM User
-      WHERE (Username = :value OR Name = :value) AND IsActive = TRUE
+      WHERE Username = :value OR Name = :value
       WITH USER_MODE
       LIMIT 5
     ];
     if (matches.isEmpty()) {
-      throw new UserLookupException(
-        'No active user is called "' + value + '". Use their full name, username or user Id.'
-      );
+      throw new UserLookupException('No user is called "' + value + '". Use their full name, username or user Id.');
     }
     if (matches.size() > 1) {
       List<String> usernames = new List<String>();
       for (User match : matches) {
-        usernames.add(match.Username);
+        usernames.add(match.Username + (match.IsActive ? '' : ' (inactive)'));
       }
       throw new UserLookupException(
-        'More than one active user matches "' +
-          value +
-          '": ' +
-          String.join(usernames, ', ') +
-          '. Which one do you mean?'
+        'More than one user matches "' + value + '": ' + String.join(usernames, ', ') + '. Which one do you mean?'
       );
     }
     return matches[0].Id;

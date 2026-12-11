@@ -105,6 +105,27 @@ private class RecordAccessExplainerServiceTest {
     Assert.isTrue(RecordAccessExplainerService.SETUP_OBJECTS.contains('UserRole'), 'Roles are setup');
   }
 
+  // Found in a client sandbox: Reports and Dashboards got a made-up org-wide default and object
+  // permission, marked as explained; Campaign Members were refused as "setup objects".
+  @IsTest
+  static void refusesWhatItDoesntExplainHonestly() {
+    String report = RecordAccessExplainerService.refusalFor(Schema.Report.SObjectType);
+    Assert.isTrue(report.contains('doesn\'t explain Report records yet'), report);
+    Assert.isTrue(report.contains('folder'), report);
+    String member = RecordAccessExplainerService.refusalFor(Schema.CampaignMember.SObjectType);
+    Assert.isTrue(member.contains('its Campaign'), member);
+    Assert.isFalse(member.contains('setup object'), 'A Campaign Member isn\'t a setup object: ' + member);
+    String file = RecordAccessExplainerService.refusalFor(Schema.ContentDocument.SObjectType);
+    Assert.isTrue(file.contains('library membership and file sharing'), file);
+    String share = RecordAccessExplainerService.refusalFor(Schema.AccountShare.SObjectType);
+    Assert.isTrue(share.contains('no owner or master-detail parent'), share);
+    Assert.isTrue(
+      RecordAccessExplainerService.refusalFor(Schema.User.SObjectType).contains('is a setup object'),
+      'Users are setup objects'
+    );
+    Assert.isNull(RecordAccessExplainerService.refusalFor(Schema.Account.SObjectType), 'Accounts are explained');
+  }
+
   private static void assertRejected(Id userId, Id recordId, String field, String expected) {
     try {
       RecordAccessExplainerService.explain(userId, recordId, field);

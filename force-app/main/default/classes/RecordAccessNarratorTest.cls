@@ -67,7 +67,8 @@ private class RecordAccessNarratorTest {
 
     String text = RecordAccessNarrator.narrate(new RecordAccessExplainer(org).explain(viewer, account, 'Rating'));
 
-    Assert.isTrue(text.contains('Salesforce denies it, although the reasons found should allow it.'), text);
+    Assert.isTrue(text.contains('Salesforce denies it, although these reasons found should allow it:'), text);
+    Assert.isTrue(text.contains('org-wide default for Account is Public Read/Write'), 'The reasons are shown: ' + text);
     Assert.isTrue(text.contains('Read access comes from permission set Sales.'), text);
     Assert.isTrue(text.contains('Edit access comes from permission set Sales.'), text);
   }
