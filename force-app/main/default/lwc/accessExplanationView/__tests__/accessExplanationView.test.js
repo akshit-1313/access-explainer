@@ -69,6 +69,17 @@ describe("c-access-explanation-view", () => {
     expect(texts(element, ".level-item")).toContain("Modify All on Account gives full access.");
   });
 
+  it("copes with a denial that comes without any reasons or blockers", () => {
+    const explanation = clone();
+    explanation.levels[1].status = "UNEXPLAINED_DENIAL";
+    delete explanation.levels[1].reasons;
+    delete explanation.levels[1].blockers;
+    explanation.levels[2].reasons = null;
+    explanation.levels[2].blockers = null;
+    const element = render(explanation);
+    expect(texts(element, ".level-heading")).toEqual(["Can read", "Can't edit", "Can't delete"]);
+  });
+
   it("flags inactive users", () => {
     const explanation = clone();
     explanation.userIsActive = false;
