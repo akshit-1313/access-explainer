@@ -90,7 +90,7 @@ Agreement: 280 of 280 verdicts (record Read/Edit/Delete, and the Budget field on
 
 R, E and D are Salesforce's verdicts for read, edit and delete. Each user and record type runs as
 its own anonymous Apex call, to stay under the SOQL limit. The same 280 of 280 came out in a
-Developer Edition with v0.2.0 installed from its package (2026-12-10).
+Developer Edition with v0.2.0 installed from its package (2026-12-10), and again with v0.2.1 (2026-12-11).
 
 The same check on 2026-12-10, in a Developer Edition org with Agentforce and v0.1.1 installed from
 its package link (not deployed from source), gave the same table: **100 of 100 verdicts agree** (the v0.1 demo, projects only).
