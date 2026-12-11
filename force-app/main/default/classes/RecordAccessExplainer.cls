@@ -103,18 +103,18 @@ public inherited sharing class RecordAccessExplainer {
     if (activityBlocker != null) {
       explainUnreadableRelated(explanation, activityBlocker);
     }
-    if (record.objectApiName == 'Campaign' && user.isMarketingUser != true) {
-      blockNonMarketingUser(explanation);
-    }
     if (user.isActive == false) {
       blockInactiveUser(explanation);
     } else {
       if (user.userType == AUTOMATED_PROCESS) {
         grantAutomatedProcess(explanation, record);
       }
-      // After the Automated Process grant: Salesforce keeps converted Leads from those users too.
+      // After the Automated Process grant: Salesforce applies these two rules to those users too.
       if (record.isConvertedLead && !permissions.viewEditConvertedLeads) {
         blockConvertedLead(explanation, permissions);
+      }
+      if (record.objectApiName == 'Campaign' && user.isMarketingUser != true) {
+        blockNonMarketingUser(explanation);
       }
     }
     reconcileWithSalesforce(explanation, record);

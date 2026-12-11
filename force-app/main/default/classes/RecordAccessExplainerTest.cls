@@ -913,6 +913,21 @@ private class RecordAccessExplainerTest {
     );
   }
 
+  // Found in a scratch org: the Marketing User rule applies to Automated Process users as well.
+  @IsTest
+  static void automatedProcessUsersFollowTheMarketingUserRule() {
+    standardOrg();
+    Id automation = org.addUser('Automated Process', null);
+    org.users.get(automation).userType = 'AutomatedProcess';
+    Id campaign = org.addRecord(Schema.Campaign.SObjectType, owner);
+    org.salesforceSays(automation, campaign, true, false, false);
+
+    RecordAccessExplanation explanation = explain(automation, campaign);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(hasReasonKind(level(explanation, 'Edit').blockers, RecordAccessReason.MARKETING_USER), 'Blocked');
+  }
+
   @IsTest
   static void campaignsFollowTheUsualRulesWhereTheOrgDoesntEnforceIt() {
     standardOrg();
