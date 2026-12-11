@@ -556,7 +556,7 @@ private class RecordAccessExplainerTest {
   static void grantWithoutReasonIsReportedNotInvented() {
     standardOrg();
     Id account = org.addRecord(Schema.Account.SObjectType, owner);
-    org.salesforceSays(viewer, account, true, false, false); // e.g. a territory v0.1 doesn't read
+    org.salesforceSays(viewer, account, true, false, false); // e.g. a territory the engine doesn't read
 
     RecordAccessExplanation explanation = explain(viewer, account);
 

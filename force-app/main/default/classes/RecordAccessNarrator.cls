@@ -35,7 +35,7 @@ public inherited sharing class RecordAccessNarrator {
     }
     if (explanation.fullyExplained != true) {
       lines.add(
-        'Some of this access comes from something Access Explainer v0.1 doesn\'t read yet (for example territories, restriction rules, Experience Cloud sharing sets, or a custom object with "Grant Access Using Hierarchies" turned off). Salesforce\'s own answer is shown above; the reasons are incomplete.'
+        'Salesforce\'s answer and the reasons found don\'t fully match, so something Access Explainer doesn\'t read yet is involved (for example territories, restriction rules, Experience Cloud sharing sets, or a custom object with "Grant Access Using Hierarchies" turned off). Salesforce\'s own answer is shown above; the reasons are incomplete.'
       );
     }
     return String.join(lines, '\n');
