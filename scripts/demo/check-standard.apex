@@ -13,7 +13,8 @@ if (grp == 'Core') {
 }
 if (grp == 'Core2') {
   for (Case a : [SELECT Id FROM Case WHERE Subject LIKE 'AE Test - %']) recs.put(a.Id, 'Case: Maya case');
-  for (Lead a : [SELECT Id FROM Lead WHERE Company LIKE 'AE Test - %']) recs.put(a.Id, 'Lead: Maya lead');
+  for (Lead a : [SELECT Id, IsConverted FROM Lead WHERE Company LIKE 'AE Test - %']) recs.put(a.Id, a.IsConverted ? 'Lead: converted' : 'Lead: Maya lead');
+  for (SObject c : Database.query('SELECT Id FROM Campaign WHERE Name LIKE \'AE Test - %\'')) recs.put(c.Id, 'Campaign: Rahul campaign');
 }
 if (grp == 'Activity') {
   for (Task t : [SELECT Id, Subject FROM Task WHERE Subject LIKE 'AE Test - %' ORDER BY Subject]) recs.put(t.Id, 'Task: ' + t.Subject.removeStart('AE Test - '));

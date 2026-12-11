@@ -103,16 +103,19 @@ public inherited sharing class RecordAccessExplainer {
     if (activityBlocker != null) {
       explainUnreadableRelated(explanation, activityBlocker);
     }
-    if (record.isConvertedLead && !permissions.viewEditConvertedLeads) {
-      blockConvertedLead(explanation, permissions);
-    }
     if (record.objectApiName == 'Campaign' && user.isMarketingUser != true) {
       blockNonMarketingUser(explanation);
     }
     if (user.isActive == false) {
       blockInactiveUser(explanation);
-    } else if (user.userType == AUTOMATED_PROCESS) {
-      grantAutomatedProcess(explanation, record);
+    } else {
+      if (user.userType == AUTOMATED_PROCESS) {
+        grantAutomatedProcess(explanation, record);
+      }
+      // After the Automated Process grant: Salesforce keeps converted Leads from those users too.
+      if (record.isConvertedLead && !permissions.viewEditConvertedLeads) {
+        blockConvertedLead(explanation, permissions);
+      }
     }
     reconcileWithSalesforce(explanation, record);
 
@@ -794,9 +797,10 @@ public inherited sharing class RecordAccessExplainer {
           null,
           'This Lead has been converted. ' +
             (level.name == READ ? 'Reading' : 'Editing') +
-            ' a converted Lead needs the View and Edit Converted Leads permission, even with Modify All Data, and none of ' +
-            joinSources(permissions.assigned) +
-            ' grants it.'
+            ' a converted Lead needs the View and Edit Converted Leads permission, even with Modify All Data, and ' +
+            (permissions.assigned.isEmpty()
+              ? 'the user has no profile or permission set that grants it.'
+              : 'none of ' + joinSources(permissions.assigned) + ' grants it.')
         )
       );
       level.engineHasAccess = false;

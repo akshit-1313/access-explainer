@@ -854,6 +854,23 @@ private class RecordAccessExplainerTest {
     Assert.isTrue(level(explanation, 'Delete').hasAccess, 'Deleting follows the usual rules');
   }
 
+  // Found in a scratch org: Salesforce keeps converted Leads from its Automated Process users too.
+  @IsTest
+  static void automatedProcessUsersCantReadConvertedLeads() {
+    standardOrg();
+    Id automation = org.addUser('Automated Process', null);
+    org.users.get(automation).userType = 'AutomatedProcess';
+    Id lead = org.addRecord(Schema.Lead.SObjectType, owner);
+    org.records.get(lead).isConvertedLead = true;
+    org.salesforceSays(automation, lead, false, false, true);
+
+    RecordAccessExplanation explanation = explain(automation, lead);
+
+    assertAllExplained(explanation);
+    String why = allText(level(explanation, 'Read').blockers);
+    Assert.isTrue(why.contains('no profile or permission set that grants it'), why);
+  }
+
   @IsTest
   static void viewAndEditConvertedLeadsOpensAConvertedLead() {
     standardOrg();

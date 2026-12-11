@@ -53,3 +53,25 @@ insert new Event(
   StartDateTime = System.now().addDays(1),
   EndDateTime = System.now().addDays(1).addHours(1)
 );
+
+// A converted Lead: reading and editing it need View and Edit Converted Leads (ADR 016).
+Lead converted = new Lead(LastName = 'AE Test Converted', Company = 'AE Test - Converted co', OwnerId = u.get('Maya'));
+insert converted;
+Database.LeadConvert conversion = new Database.LeadConvert();
+conversion.setLeadId(converted.Id);
+conversion.setConvertedStatus([SELECT ApiName FROM LeadStatus WHERE IsConverted = TRUE LIMIT 1].ApiName);
+conversion.setDoNotCreateOpportunity(true);
+Database.convertLead(conversion);
+
+// A Campaign owned by Rahul, when the person running this may create one: many orgs let only
+// Marketing Users (a checkbox on the user record) do that (ADR 016).
+try {
+  delete Database.query('SELECT Id FROM Campaign WHERE Name LIKE \'AE Test - %\'');
+  SObject campaign = Schema.getGlobalDescribe().get('Campaign').newSObject();
+  campaign.put('Name', 'AE Test - campaign');
+  campaign.put('IsActive', true);
+  campaign.put('OwnerId', u.get('Rahul'));
+  Database.insert(campaign);
+} catch (Exception e) {
+  System.debug('No Campaign seeded: ' + e.getMessage());
+}
