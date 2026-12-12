@@ -11,7 +11,7 @@ shares, queues, Account sharing, parent records, permission sets, profiles and f
 security. Ask it from a record page, from its own tab, or in plain English through Agentforce.
 
 > [!NOTE]
-> **Status: v0.1.1 released** as an unlocked package. The API may still change before 1.0.
+> **Status: v0.2.2 released** as an unlocked package. The API may still change before 1.0.
 
 ![Access Explainer explaining why Priya can read a private project through a sharing rule, but can't edit or delete it](docs/images/access-explainer.png)
 
