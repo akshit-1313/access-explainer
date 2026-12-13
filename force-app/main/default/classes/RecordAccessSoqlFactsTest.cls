@@ -251,6 +251,89 @@ private class RecordAccessSoqlFactsTest {
   }
 
   @IsTest
+  static void findsGroupMembersInRolesThroughNesting() {
+    World w = build();
+    Group roleGroup = [SELECT Id FROM Group WHERE RelatedId = :w.repRole.Id AND Type = 'Role' LIMIT 1];
+    Group roleTeam = new Group(Name = 'AE Role Team', DeveloperName = 'AE_Role_Team_' + w.repRole.Id, Type = 'Regular');
+    System.runAs(new User(Id = UserInfo.getUserId())) {
+      insert roleTeam;
+      insert new GroupMember(GroupId = roleTeam.Id, UserOrGroupId = roleGroup.Id);
+    }
+    RecordAccessSoqlFacts facts = new RecordAccessSoqlFacts();
+    Set<Id> reps = new Set<Id>{ w.repRole.Id };
+
+    Test.startTest();
+    RecordAccessFactTypes.PrincipalFact nested = facts.findMemberInRoles(w.parentTeam.Id, reps);
+    RecordAccessFactTypes.PrincipalFact cached = facts.findMemberInRoles(w.parentTeam.Id, reps);
+    RecordAccessFactTypes.PrincipalFact role = facts.findMemberInRoles(roleTeam.Id, reps);
+    RecordAccessFactTypes.PrincipalFact nobody = facts.findMemberInRoles(
+      w.parentTeam.Id,
+      new Set<Id>{ w.managerRole.Id }
+    );
+    RecordAccessFactTypes.PrincipalFact noGroup = facts.findMemberInRoles(null, reps);
+    Test.stopTest();
+
+    Assert.areEqual(w.peer.Id, nested.id, 'The peer is in the team, which is in the parent team');
+    Assert.isTrue(nested === cached, 'Served from the cache');
+    Assert.areEqual('role AE Test Rep', role.label, 'A role group member');
+    Assert.isNull(nobody, 'Nobody in the team has the manager role');
+    Assert.isNull(noGroup, 'No group');
+  }
+
+  @IsTest
+  static void readsGroupHierarchySettingAndLookups() {
+    World w = build();
+    Group team = [SELECT DoesIncludeBosses FROM Group WHERE Id = :w.team.Id];
+    RecordAccessSoqlFacts facts = new RecordAccessSoqlFacts();
+
+    Test.startTest();
+    RecordAccessFactTypes.PrincipalFact principal = facts.describePrincipals(new Set<Id>{ w.team.Id }).get(w.team.Id);
+    List<String> lookups = facts.getLookupsTo(w.accountCase.Id, new Set<Id>{ w.account.Id });
+    List<String> none = facts.getLookupsTo(w.accountCase.Id, new Set<Id>{ w.owner.Id });
+    List<String> nothingAsked = facts.getLookupsTo(w.accountCase.Id, new Set<Id>());
+    RecordAccessFactTypes.UserFact owner = facts.getUser(w.owner.Id);
+    Test.stopTest();
+
+    Assert.areEqual(team.DoesIncludeBosses, principal.includesBosses, 'Grant Access Using Hierarchies is read');
+    Assert.isTrue(lookups.contains('Account ID field'), String.valueOf(lookups));
+    Assert.isFalse(none.contains('Account ID field'), 'The owner is not the Account');
+    Assert.isTrue(nothingAsked.isEmpty(), 'Nothing asked');
+    Assert.isNull(owner.accountId, 'An internal user has no Account of their own');
+  }
+
+  @IsTest
+  static void territoryGroupsCoverTheTerritoryTree() {
+    World w = build();
+    RecordAccessSoqlFacts facts = new RecordAccessSoqlFacts();
+    // Territories can't be created in a test, and orgs without them have no Territory2 object, so the
+    // tree is given directly. Ids only need the right shape here.
+    Id north = Id.valueOf('00G000000000001');
+    Id northEast = Id.valueOf('00G000000000002');
+    Id south = Id.valueOf('00G000000000003');
+    facts.territories = new Map<Id, RecordAccessSoqlFacts.Territory>{
+      north => new RecordAccessSoqlFacts.Territory(north, 'North', null),
+      northEast => new RecordAccessSoqlFacts.Territory(northEast, 'North East', north),
+      south => new RecordAccessSoqlFacts.Territory(south, 'South', null)
+    };
+    facts.assignedTerritoriesOverride = new Set<Id>{ north };
+
+    Test.startTest();
+    List<Id> ancestors = facts.territoryAndAncestors(northEast);
+    Set<Id> descendants = facts.territoryAndDescendants(north);
+    String label = facts.territoryLabel('TerritoryAndSubordinates', north);
+    String unknown = facts.territoryLabel('Territory', Id.valueOf('00G000000000009'));
+    Map<Id, RecordAccessFactTypes.GroupFact> found = new Map<Id, RecordAccessFactTypes.GroupFact>();
+    facts.addTerritoryGroups(facts.getUser(w.peer.Id), found);
+    Test.stopTest();
+
+    Assert.areEqual(new List<Id>{ northEast, north }, ancestors, 'North East, then North');
+    Assert.areEqual(new Set<Id>{ north, northEast }, descendants, 'North and North East, not South');
+    Assert.areEqual('territory North and below', label, 'Territory-and-subordinates label');
+    Assert.areEqual('territory a territory', unknown, 'A territory outside the active model');
+    Assert.isTrue(found.isEmpty(), 'No territory groups exist in a test org');
+  }
+
+  @IsTest
   static void readsRecordsSharesAndOrgDefaults() {
     World w = build();
     RecordAccessSoqlFacts facts = new RecordAccessSoqlFacts();

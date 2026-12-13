@@ -19,9 +19,9 @@
         <div class="slds-notify slds-notify_alert slds-alert_warning slds-m-bottom_small" role="alert">
           <span class="slds-assistive-text">Warning</span>
           <p>
-            Salesforce's answer and the reasons found don't fully match: something Access Explainer doesn't read yet is
-            involved (for example territories or restriction rules). The verdicts are Salesforce's own; the reasons are
-            incomplete.
+            Salesforce's answer and the reasons found don't fully match: something Access Explainer can't read is
+            involved (for example an Experience Cloud sharing set or share group). The verdicts are Salesforce's own;
+            the reasons are incomplete.
           </p>
         </div>
       </template>
@@ -48,6 +48,14 @@
             </ul>
           </template>
         </div>
+      </template>
+
+      <template lwc:if={hasNotes}>
+        <ul class="slds-m-top_small slds-text-body_small notes">
+          <template for:each={notes} for:item="note">
+            <li key={note.key} class="slds-m-bottom_xx-small note">{note.text}</li>
+          </template>
+        </ul>
       </template>
 
       <template lwc:if={hasField}>

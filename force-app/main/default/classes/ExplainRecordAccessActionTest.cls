@@ -115,7 +115,7 @@ private class ExplainRecordAccessActionTest {
     }
   }
 
-  // Found in a client sandbox: asked about an inactive user by name, v0.2.1 explained a different,
+  // Found in a real-world org: asked about an inactive user by name, v0.2.1 explained a different,
   // active user with the same name, because the lookup searched active users only.
   @IsTest
   static void neverSwapsAnInactiveUserForAnActiveNamesake() {

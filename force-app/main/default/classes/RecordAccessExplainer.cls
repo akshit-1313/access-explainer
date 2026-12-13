@@ -8,7 +8,10 @@
  * - record sharing: does this record reach the user, through ownership, the org-wide default
  *   (the external one for partner and customer users), the role hierarchy, a share row (manual,
  *   sharing rule, team, territory), an Account share, a parent record, or for activities the
- *   related record?
+ *   related record? Groups, queues and territories can pass their access up the role hierarchy.
+ *
+ * Restriction rules then hide records from the users they apply to. Salesforce's verdict
+ * (UserRecordAccess) ignores them, so the engine applies them itself (ADR 018).
  *
  * The engine computes both layers from RecordAccessFacts and compares its result with Salesforce's
  * own verdict (UserRecordAccess). The verdict is always Salesforce's; a disagreement is reported as
@@ -48,6 +51,9 @@ public inherited sharing class RecordAccessExplainer {
 
   /** Why an activity's related records don't open it, set while explaining an activity. */
   private String activityBlocker;
+
+  /** Roles strictly below each role, computed once per role. */
+  private Map<Id, Set<Id>> rolesBelowCache = new Map<Id, Set<Id>>();
 
   public RecordAccessExplainer(RecordAccessFacts facts) {
     this.facts = facts;
@@ -116,8 +122,9 @@ public inherited sharing class RecordAccessExplainer {
       if (record.objectApiName == 'Campaign' && user.isMarketingUser != true) {
         blockNonMarketingUser(explanation);
       }
+      applyRestrictionRules(explanation, user, record, permissions);
     }
-    reconcileWithSalesforce(explanation, record);
+    reconcileWithSalesforce(explanation, user, record);
 
     if (String.isNotBlank(fieldApiName)) {
       explanation.field = fieldVerdict(user, record, permissions, fieldApiName);
@@ -171,7 +178,16 @@ public inherited sharing class RecordAccessExplainer {
     List<RecordAccessReason> grants = new List<RecordAccessReason>();
     String sharingModel = sharingModelFor(user, record.objectApiName);
 
-    if (record.isActivity()) {
+    if (record.isActivity() && usesExternalDefault(user)) {
+      // Measured: a Customer Community user who can read an Account can't read its Tasks. Salesforce
+      // shows partner and customer users only some activities, so none are credited through related
+      // records; any it does grant shows as unexplained (ADR 019).
+      if (depth == 0) {
+        activityBlocker =
+          sentence(withArticle(record.objectLabel)) +
+          ' doesn\'t open to partner and customer users through its related records the way it does for internal users, so Access Explainer credits no access from them.';
+      }
+    } else if (record.isActivity()) {
       // Tasks and Events are reached through the record (WhatId) and person (WhoId) they relate to,
       // and only when the user can read every one of them (ADR 013).
       List<RecordAccessReason> related = new List<RecordAccessReason>();
@@ -213,6 +229,19 @@ public inherited sharing class RecordAccessExplainer {
           )
         );
       }
+    }
+
+    if (usesExternalDefault(user) && (record.id == user.accountId || record.id == user.contactId)) {
+      grants.add(
+        new RecordAccessReason(
+          RecordAccessReason.OWN_ACCOUNT,
+          RecordAccessLevels.READ,
+          user.name +
+            ' is a partner or customer user, and this is their own ' +
+            record.objectLabel +
+            ', which Salesforce always lets them read.'
+        )
+      );
     }
 
     Map<Id, RecordAccessFactTypes.GroupFact> groups = facts.getGroupsContainingUser(user);
@@ -429,7 +458,22 @@ public inherited sharing class RecordAccessExplainer {
       );
       return;
     }
-    if (!record.isOwnedByGroup() && isAbove(user.roleId, record.ownerRoleId, roles)) {
+    if (record.isOwnedByGroup()) {
+      RecordAccessFactTypes.PrincipalFact queue = facts.describePrincipals(new Set<Id>{ record.ownerId })
+        .get(record.ownerId);
+      String reach = bossesReach(user, queue, roles);
+      if (reach != null) {
+        grants.add(
+          new RecordAccessReason(
+            RecordAccessReason.ROLE_HIERARCHY,
+            RecordAccessLevels.ALL,
+            'The ' + queue.label + ' owns this ' + record.objectLabel + ', and ' + reach + '.'
+          )
+        );
+      }
+      return;
+    }
+    if (isAbove(user.roleId, record.ownerRoleId, roles)) {
       grants.add(
         new RecordAccessReason(
           RecordAccessReason.ROLE_HIERARCHY,
@@ -520,6 +564,10 @@ public inherited sharing class RecordAccessExplainer {
       if (reach == null) {
         reach = hierarchyReach(user, grantee, roles);
       }
+      if (reach == null) {
+        String bosses = bossesReach(user, grantee, roles);
+        reach = bosses == null ? null : 'bosses:' + bosses;
+      }
       if (reach != null) {
         grants.add(
           new RecordAccessReason(
@@ -562,6 +610,49 @@ public inherited sharing class RecordAccessExplainer {
       ' is above ' +
       (grantee.isGroup ? 'that role' : grantee.label) +
       ' in the role hierarchy';
+  }
+
+  /**
+   * A group, queue or territory whose access passes up the role hierarchy: the user's role is above
+   * one of its members (ADR 017). Returns the reason's second half, or null.
+   */
+  private String bossesReach(
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.PrincipalFact grantee,
+    Map<Id, RecordAccessFactTypes.RoleFact> roles
+  ) {
+    if (grantee == null || grantee.isGroup != true || grantee.includesBosses != true || user.roleId == null) {
+      return null;
+    }
+    Set<Id> below = rolesBelow(user.roleId, roles);
+    if (below.isEmpty()) {
+      return null;
+    }
+    RecordAccessFactTypes.PrincipalFact member = facts.findMemberInRoles(grantee.id, below);
+    if (member == null) {
+      return null;
+    }
+    Boolean territory = grantee.groupType != null && grantee.groupType.startsWith('Territory');
+    String passes = territory
+      ? 'a territory\'s access reaches users above its members in the role hierarchy'
+      : 'the ' + (grantee.groupType == 'Queue' ? 'queue' : 'group') + ' has "Grant Access Using Hierarchies" turned on';
+    String memberText = member.isGroup == true
+      ? 'the ' + member.label + ', a member'
+      : member.label + ' (role ' + roleName(member.roleId, roles) + '), who gets its access';
+    return passes + ': ' + user.name + '\'s role ' + roleName(user.roleId, roles) + ' is above ' + memberText;
+  }
+
+  private Set<Id> rolesBelow(Id roleId, Map<Id, RecordAccessFactTypes.RoleFact> roles) {
+    if (!rolesBelowCache.containsKey(roleId)) {
+      Set<Id> below = new Set<Id>();
+      for (Id candidate : roles.keySet()) {
+        if (isAbove(roleId, candidate, roles)) {
+          below.add(candidate);
+        }
+      }
+      rolesBelowCache.put(roleId, below);
+    }
+    return rolesBelowCache.get(roleId);
   }
 
   /** Manager groups: a user's managers, or a user and their internal subordinates. */
@@ -875,6 +966,111 @@ public inherited sharing class RecordAccessExplainer {
     }
   }
 
+  /**
+   * Restriction rules hide records from the users they apply to, but UserRecordAccess doesn't apply
+   * them, so its verdict is overridden here. Measured in a scratch org: a rule hides the records that
+   * don't match its filter; with two rules on one object, the user sees none; View All on the object
+   * and Modify All Data exempt the user (ADR 018).
+   */
+  private void applyRestrictionRules(
+    RecordAccessExplanation explanation,
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.RecordFact record,
+    RecordAccessFactTypes.PermissionFact permissions
+  ) {
+    if (permissions.viewAll || permissions.modifyAll || permissions.viewAllData || permissions.modifyAllData) {
+      explanation.restrictionRulesChecked = true;
+      return; // Restriction rules don't apply to users who can see every record of the object.
+    }
+    List<RecordAccessFactTypes.RestrictionRuleFact> rules = facts.getRestrictionRules(user, record);
+    if (rules == null) {
+      return;
+    }
+    explanation.restrictionRulesChecked = true;
+    if (rules.isEmpty()) {
+      return;
+    }
+    String hiddenBy;
+    if (rules.size() > 1) {
+      List<String> labels = new List<String>();
+      for (RecordAccessFactTypes.RestrictionRuleFact rule : rules) {
+        labels.add('"' + rule.label + '"');
+      }
+      hiddenBy =
+        rules.size() +
+        ' restriction rules apply to ' +
+        user.name +
+        ' on ' +
+        record.objectLabel +
+        ' (' +
+        String.join(labels, ', ') +
+        '), and when more than one applies, Salesforce hides every ' +
+        record.objectLabel +
+        ' from them.';
+    } else {
+      RecordAccessFactTypes.RestrictionRuleFact rule = rules[0];
+      if (rule.recordMatches == null) {
+        explanation.notes.add(
+          'Restriction rule "' +
+            rule.label +
+            '" applies to ' +
+            user.name +
+            ', but Access Explainer couldn\'t check this record against its filter (' +
+            rule.recordFilter +
+            '): ' +
+            rule.problem +
+            ' If the record doesn\'t match, ' +
+            user.name +
+            ' can\'t see it, whatever the verdicts say.'
+        );
+        return;
+      }
+      if (rule.recordMatches) {
+        explanation.notes.add(
+          'Restriction rule "' +
+            rule.label +
+            '" applies to ' +
+            user.name +
+            ', and this record matches its filter (' +
+            rule.recordFilter +
+            '), so it stays visible.'
+        );
+        return;
+      }
+      hiddenBy =
+        'Restriction rule "' +
+        rule.label +
+        '" lets ' +
+        user.name +
+        ' see only the ' +
+        record.objectLabel +
+        ' records that match ' +
+        rule.recordFilter +
+        ', and this one doesn\'t.';
+    }
+    Boolean hidSomething = false;
+    for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
+      if (!level.hasAccess) {
+        continue;
+      }
+      level.reasons.clear();
+      level.blockers.clear();
+      level.blockers.add(new RecordAccessReason(RecordAccessReason.RESTRICTION_RULE, null, hiddenBy));
+      level.hasAccess = false;
+      level.engineHasAccess = false;
+      level.hiddenByRestrictionRule = true;
+      setStatus(level);
+      hidSomething = true;
+    }
+    if (hidSomething) {
+      explanation.notes.add(
+        'Salesforce\'s own access check (UserRecordAccess) says ' +
+          user.name +
+          ' has access, but it ignores restriction rules, so the verdicts here apply the rule.'
+      );
+    }
+  }
+
   /** Salesforce gives inactive users no access, whatever their sharing and permissions. */
   private static void blockInactiveUser(RecordAccessExplanation explanation) {
     for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
@@ -897,20 +1093,29 @@ public inherited sharing class RecordAccessExplainer {
    * reaches the user" when Salesforce shows that something does, and it names the likely cause of a
    * role-hierarchy reason Salesforce doesn't honour.
    */
-  private static void reconcileWithSalesforce(
+  private void reconcileWithSalesforce(
     RecordAccessExplanation explanation,
+    RecordAccessFactTypes.UserFact user,
     RecordAccessFactTypes.RecordFact record
   ) {
     Boolean missingGrant = false;
+    String sharingSetHint;
     for (RecordAccessExplanation.LevelVerdict level : explanation.levels) {
       if (level.status == RecordAccessExplanation.UNEXPLAINED_GRANT) {
         missingGrant = true;
         level.blockers.clear();
+        if (sharingSetHint == null) {
+          sharingSetHint = likelySharingSet(user, record);
+        }
+        if (sharingSetHint != '') {
+          level.blockers.add(new RecordAccessReason(RecordAccessReason.SHARING_SET_LIKELY, null, sharingSetHint));
+          continue;
+        }
         level.blockers.add(
           new RecordAccessReason(
             RecordAccessReason.NOT_FOUND,
             null,
-            'Salesforce allows this, but Access Explainer couldn\'t find what gives the access. It may come from something it doesn\'t read yet, such as a sharing set, a territory or a share group.'
+            'Salesforce allows this, but Access Explainer couldn\'t find what gives the access. It may come from something it doesn\'t read, such as an Experience Cloud share group.'
           )
         );
       }
@@ -947,6 +1152,38 @@ public inherited sharing class RecordAccessExplainer {
         }
       }
     }
+  }
+
+  /**
+   * Sharing sets give partner and customer users access to records that point at their own Account
+   * or Contact. Salesforce doesn't expose sharing sets to Apex (not even through the Tooling API), so
+   * the engine can only name the likely cause, never confirm it (ADR 019). Returns '' when there's
+   * no such pointer.
+   */
+  private String likelySharingSet(RecordAccessFactTypes.UserFact user, RecordAccessFactTypes.RecordFact record) {
+    if (!usesExternalDefault(user) || (user.accountId == null && user.contactId == null)) {
+      return '';
+    }
+    Set<Id> own = new Set<Id>();
+    if (user.accountId != null) {
+      own.add(user.accountId);
+    }
+    if (user.contactId != null) {
+      own.add(user.contactId);
+    }
+    List<String> fields = facts.getLookupsTo(record.id, own);
+    if (fields.isEmpty()) {
+      return '';
+    }
+    return 'Salesforce allows this, most likely through a sharing set: ' +
+      user.name +
+      ' is a partner or customer user, and this ' +
+      record.objectLabel +
+      '\'s ' +
+      String.join(fields, ' and ') +
+      ' ' +
+      (fields.size() == 1 ? 'points' : 'point') +
+      ' to their own Account or Contact. Salesforce doesn\'t let Apex read sharing sets, so Access Explainer can\'t confirm it or name the set (Setup, Digital Experiences, Settings, Sharing Sets).';
   }
 
   private static Boolean onlyHierarchyGrants(RecordAccessExplanation.LevelVerdict level) {

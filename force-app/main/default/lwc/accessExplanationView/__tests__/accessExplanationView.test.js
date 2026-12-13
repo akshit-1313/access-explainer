@@ -80,6 +80,31 @@ describe("c-access-explanation-view", () => {
     expect(texts(element, ".level-heading")).toEqual(["Can read", "Can't edit", "Can't delete"]);
   });
 
+  it("shows the engine's notes, such as a restriction rule that hides the record", () => {
+    const explanation = clone();
+    explanation.restrictionRulesChecked = true;
+    explanation.notes = [
+      "Salesforce's own access check (UserRecordAccess) says Priya Viewer has access, but it ignores restriction rules."
+    ];
+    const element = render(explanation);
+    expect(texts(element, ".note")).toEqual(explanation.notes);
+  });
+
+  it("says restriction rules weren't checked only where Salesforce allows access", () => {
+    const unchecked = clone();
+    unchecked.restrictionRulesChecked = false;
+    const element = render(unchecked);
+    expect(texts(element, ".note")[0]).toContain("Restriction rules weren't checked");
+
+    const denied = clone();
+    denied.restrictionRulesChecked = false;
+    denied.levels.forEach((level) => {
+      level.hasAccess = false;
+    });
+    const deniedElement = render(denied);
+    expect(deniedElement.shadowRoot.querySelector(".note")).toBeNull();
+  });
+
   it("flags inactive users", () => {
     const explanation = clone();
     explanation.userIsActive = false;

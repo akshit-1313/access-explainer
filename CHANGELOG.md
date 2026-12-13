@@ -7,10 +7,46 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+The four gaps v0.2.2 listed as not explained yet, each measured in a scratch org with territories,
+Experience Cloud and restriction rules before it was built (ADRs 017 to 019).
+
+### Added
+
+- **Groups, queues and territories that pass access up the role hierarchy.** A public group or queue
+  with _Grant Access Using Hierarchies_ gives users above any member (nested groups and role groups
+  included) its access; only the setting on the group the record is shared with counts (ADR 017).
+- **Territories, traced.** Territory share rows are explained through the user's territory
+  assignments in the active model, including assignments to a territory above the record's, and
+  users above territory members in the role hierarchy (ADR 017).
+- **Restriction rules.** With a Named Credential called `Access_Explainer_Tooling`, the engine reads
+  the org's restriction rules through the Tooling API and applies them: Salesforce's own verdict
+  (`UserRecordAccess`) ignores them, so a restricted user it calls able to read a record is shown as
+  unable, with the rule and its filter. Two rules on one object hide every record; View All and
+  Modify All Data exempt the user; scoping rules don't change access (ADR 018,
+  [docs/restriction-rules.md](docs/restriction-rules.md)).
+- **Partner and customer users.** They read their own Account and Contact. When Salesforce grants one
+  access the engine can't explain and a lookup on the record points to their Account or Contact, a
+  sharing set is named as the likely cause, with the lookup (ADR 019).
+- `config/sharing-scratch-def.json`: a scratch org with territories and Experience Cloud turned on.
+- The explanation has `notes` (shown on screen and in the agent's text) and
+  `restrictionRulesChecked`; a level has `hiddenByRestrictionRule`.
+
+### Fixed
+
+- `scripts/demo/check-agreement.sh` checks records five at a time, so it runs in orgs with more than
+  the demo's records, and stops with a message instead of a wrong total when a run fails.
+
+### Changed
+
+- Users and groups named in shares are read once per explanation run and cached, and only the User
+  or Group query a set of Ids needs runs: a plain record costs 5 or 6 queries instead of 7.
+- Tasks and Events no longer open to partner and customer users through their related records
+  (measured: a Customer Community user who reads an Account can't read its Tasks) (ADR 019).
+
 ## [0.2.2] - 2026-12-11
 
-Unlocked package version `04tNS000000etfJYAQ`. Fixes for the second round of testing in five client
-sandboxes (v0.2.1 explained 1,620 of 1,638 user and record pairs there) and for the edge cases that
+Unlocked package version `04tNS000000etfJYAQ`. Fixes for the second round of testing in five real-world
+orgs (v0.2.1 explained 1,620 of 1,638 user and record pairs there) and for the edge cases that
 round tried through the agent action.
 
 ### Fixed
@@ -65,8 +101,8 @@ with standard objects and every active user in the org, Salesforce's own system 
 
 ## [0.2.0] - 2026-12-10
 
-Unlocked package version `04tNS000000eqfpYAA`. Fixes for the gaps found by testing 0.1 in five real
-production-copy sandboxes. 280 of 280 demo verdicts agree, in a scratch org and in a Developer Edition
+Unlocked package version `04tNS000000eqfpYAA`. Fixes for the gaps found by testing 0.1 in five
+real-world orgs. 280 of 280 demo verdicts agree, in a scratch org and in a Developer Edition
 with this version installed.
 
 ### Added

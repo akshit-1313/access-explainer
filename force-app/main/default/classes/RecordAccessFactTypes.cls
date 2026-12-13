@@ -11,6 +11,9 @@ public inherited sharing class RecordAccessFactTypes {
     public String userType = 'Standard';
     /** The Marketing User checkbox on the user record, which many orgs require for changing Campaigns. */
     public Boolean isMarketingUser = false;
+    /** For partner and customer users: their own Account and Contact. */
+    public Id accountId;
+    public Id contactId;
   }
 
   public class RecordFact {
@@ -96,6 +99,22 @@ public inherited sharing class RecordAccessFactTypes {
     public String groupType;
     /** For Manager and ManagerAndSubordinatesInternal groups: the user the group is built around. */
     public Id relatedUserId;
+    /**
+     * Users above the group's members in the role hierarchy get its access: public groups and queues
+     * with "Grant Access Using Hierarchies", and territory groups always (ADR 017).
+     */
+    public Boolean includesBosses = false;
+  }
+
+  /** A restriction rule that applies to a user on one object, checked against one record (ADR 018). */
+  public class RestrictionRuleFact {
+    public String label;
+    /** The rule's record filter as written, such as "OwnerId = $User.Id". */
+    public String recordFilter;
+    /** Whether the record matches the filter; null when the filter couldn't be checked. */
+    public Boolean recordMatches;
+    /** Why the rule couldn't be checked, when recordMatches is null. */
+    public String problem;
   }
 
   /** Object permissions plus the two system permissions that override sharing. */

@@ -48,7 +48,7 @@ private class RecordAccessNarratorTest {
 
     Assert.isTrue(text.contains('is an inactive user'), text);
     Assert.isTrue(text.contains('Salesforce allows it, but no reason was found.'), text);
-    Assert.isTrue(text.contains('doesn\'t read yet'), 'The gap is admitted: ' + text);
+    Assert.isTrue(text.contains('can\'t read is involved'), 'The gap is admitted: ' + text);
   }
 
   @IsTest

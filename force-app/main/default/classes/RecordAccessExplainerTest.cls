@@ -789,8 +789,8 @@ private class RecordAccessExplainerTest {
   }
 
   @IsTest
-  // ADR 010 said Modify All on the related object lets a user edit someone else's Task. Client
-  // sandboxes and the Developer Edition showed Read only (ADR 015).
+  // ADR 010 said Modify All on the related object lets a user edit someone else's Task. Real-world
+  // orgs and the Developer Edition showed Read only (ADR 015).
   static void modifyAllOnTheRelatedObjectOpensSomeoneElsesTaskForReadingOnly() {
     standardOrg();
     org.grantObject(viewer, 'Task', 'every user', CRUD);
@@ -809,7 +809,7 @@ private class RecordAccessExplainerTest {
     Assert.isFalse(editWhy.contains('Modify All'), 'The blocker no longer offers Modify All: ' + editWhy);
   }
 
-  // Found in client sandboxes: View All or Modify All on Account was passed to Contacts controlled
+  // Found in real-world orgs: View All or Modify All on Account was passed to Contacts controlled
   // by their Account, which Salesforce doesn't do (ADR 015).
   @IsTest
   static void contactsDontInheritTheAccountsModifyAll() {
@@ -887,7 +887,7 @@ private class RecordAccessExplainerTest {
     assertAllExplained(explain(viewer, lead));
   }
 
-  // Found in four client sandboxes, and confirmed in a Developer Edition: admins with Modify All Data
+  // Found in four real-world orgs, and confirmed in a Developer Edition: admins with Modify All Data
   // could only read Campaigns, because they weren't Marketing Users (ADR 016).
   @IsTest
   static void campaignsNeedAMarketingUser() {
@@ -1362,6 +1362,279 @@ private class RecordAccessExplainerTest {
       allText(level(explanation, 'Edit').reasons).contains('Priya Viewer is in it'),
       allText(level(explanation, 'Edit').reasons)
     );
+  }
+
+  // --- Groups, queues and territories that pass access up the role hierarchy (ADR 017) --------
+
+  /** A manager above the rep role, and an account owned by someone outside the hierarchy. */
+  private static Id managerWithOutsideAccount() {
+    standardOrg();
+    Id outsider = org.addUser('Nora Outsider', null);
+    return org.addRecord(Schema.Account.SObjectType, outsider);
+  }
+
+  @IsTest
+  static void groupWithHierarchyAccessReachesUsersAboveAMember() {
+    Id account = managerWithOutsideAccount();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Account', 'profile Standard User', CRUD);
+    Id team = org.addGroup('public group Field Team', 'Regular', null);
+    org.addBossesMember(team, viewer);
+    org.share(account, team, 'Rule', RecordAccessLevels.EDIT);
+    org.salesforceSays(manager, account, true, true, false);
+
+    RecordAccessExplanation explanation = explain(manager, account);
+
+    assertAllExplained(explanation);
+    String text = allText(level(explanation, 'Edit').reasons);
+    Assert.isTrue(text.contains('"Grant Access Using Hierarchies" turned on'), text);
+    Assert.isTrue(text.contains('Sales Manager is above Priya Viewer (role Sales Rep)'), text);
+  }
+
+  @IsTest
+  static void groupWithoutHierarchyAccessDoesNotReachUsersAbove() {
+    Id account = managerWithOutsideAccount();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Account', 'profile Standard User', CRUD);
+    Id team = org.addGroup('public group Field Team', 'Regular', null);
+    org.addBossesMember(team, viewer);
+    org.principals.get(team).includesBosses = false;
+    org.share(account, team, 'Rule', RecordAccessLevels.EDIT);
+    org.salesforceSays(manager, account, false, false, false);
+
+    RecordAccessExplanation explanation = explain(manager, account);
+
+    assertAllExplained(explanation);
+    Assert.isFalse(level(explanation, 'Read').hasAccess, 'The setting is off, so the share stops at the members');
+  }
+
+  @IsTest
+  static void roleInAGroupWithHierarchyAccessReachesUsersAboveTheRole() {
+    Id account = managerWithOutsideAccount();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Account', 'profile Standard User', CRUD);
+    Id team = org.addGroup('public group Field Team', 'Regular', null);
+    Id reps = org.addGroup('role Sales Rep', 'Role', repRole);
+    org.addBossesMember(team, reps);
+    org.share(account, team, 'Manual', RecordAccessLevels.READ);
+    org.salesforceSays(manager, account, true, false, false);
+
+    RecordAccessExplanation explanation = explain(manager, account);
+
+    assertAllExplained(explanation);
+    String text = allText(level(explanation, 'Read').reasons);
+    Assert.isTrue(text.contains('is above the role Sales Rep, a member'), text);
+  }
+
+  @IsTest
+  static void queueWithHierarchyAccessGivesUsersAboveAMemberFullAccess() {
+    standardOrg();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Account', 'profile Standard User', CRUD);
+    Id queue = org.addGroup('queue Review', 'Queue', null);
+    org.addBossesMember(queue, viewer);
+    Id account = org.addRecord(Schema.Account.SObjectType, queue);
+    org.salesforceSays(manager, account, true, true, true);
+
+    RecordAccessExplanation explanation = explain(manager, account);
+
+    assertAllExplained(explanation);
+    String text = allText(level(explanation, 'Delete').reasons);
+    Assert.isTrue(text.contains('The queue Review owns this Account'), text);
+    Assert.isTrue(text.contains('the queue has "Grant Access Using Hierarchies" turned on'), text);
+  }
+
+  @IsTest
+  static void territoryReachesItsMembersAndUsersAboveThem() {
+    Id account = managerWithOutsideAccount();
+    Id manager = org.addUser('Mia Manager', managerRole);
+    org.grantObject(manager, 'Account', 'profile Standard User', CRUD);
+    Id territory = org.addGroup('territory North East', 'Territory', null);
+    org.putMembership(viewer, territory, 'territory North East', 'assigned to territory North East');
+    org.addBossesMember(territory, viewer);
+    org.share(account, territory, 'Territory2AssociationManual', RecordAccessLevels.READ);
+    org.salesforceSays(viewer, account, true, false, false);
+    org.salesforceSays(manager, account, true, false, false);
+
+    RecordAccessExplanation member = explain(viewer, account);
+    RecordAccessExplanation above = explain(manager, account);
+
+    assertAllExplained(member);
+    assertAllExplained(above);
+    Assert.isTrue(
+      allText(level(member, 'Read').reasons)
+        .contains('A manual territory association gives the territory North East Read access'),
+      allText(level(member, 'Read').reasons)
+    );
+    Assert.isTrue(
+      allText(level(above, 'Read').reasons).contains('a territory\'s access reaches users above its members'),
+      allText(level(above, 'Read').reasons)
+    );
+  }
+
+  // --- Partner and customer users (ADR 019) ---------------------------------------------------
+
+  private static Id customer(Id accountId) {
+    Id cara = org.addUser('Cara Customer', null);
+    org.users.get(cara).userType = 'CspLitePortal';
+    org.users.get(cara).accountId = accountId;
+    return cara;
+  }
+
+  @IsTest
+  static void customerUsersReadTheirOwnAccount() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id cara = customer(account);
+    org.grantObject(cara, 'Account', 'profile Customer Community User', READ_ONLY);
+    org.salesforceSays(cara, account, true, false, false);
+
+    RecordAccessExplanation explanation = explain(cara, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(hasReasonKind(level(explanation, 'Read').reasons, RecordAccessReason.OWN_ACCOUNT), 'Own Account');
+  }
+
+  @IsTest
+  static void customerUsersDontGetTasksThroughTheirOwnAccount() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id cara = customer(account);
+    org.grantObject(cara, 'Account', 'profile Customer Community User', READ_ONLY);
+    Id task = org.addRecord(Schema.Task.SObjectType, owner);
+    org.records.get(task).whatId = account;
+    org.grantObject(cara, 'Task', 'the platform', READ_ONLY);
+    org.salesforceSays(cara, task, false, false, false);
+
+    RecordAccessExplanation explanation = explain(cara, task);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(
+      allText(level(explanation, 'Read').blockers).contains('doesn\'t open to partner and customer users'),
+      allText(level(explanation, 'Read').blockers)
+    );
+  }
+
+  @IsTest
+  static void sharingSetIsNamedAsTheLikelyCause() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id cara = customer(account);
+    Id support = org.addRecord(Schema.Case.SObjectType, owner);
+    org.grantObject(cara, 'Case', 'profile Customer Community User', CRUD);
+    org.addLookup(support, account, 'Account ID field');
+    org.salesforceSays(cara, support, true, true, false);
+
+    RecordAccessExplanation explanation = explain(cara, support);
+
+    Assert.areEqual(RecordAccessExplanation.UNEXPLAINED_GRANT, level(explanation, 'Read').status, 'Not confirmed');
+    List<RecordAccessReason> blockers = level(explanation, 'Read').blockers;
+    Assert.isTrue(hasReasonKind(blockers, RecordAccessReason.SHARING_SET_LIKELY), allText(blockers));
+    Assert.isTrue(
+      allText(blockers).contains('Case\'s Account ID field points to their own Account'),
+      allText(blockers)
+    );
+  }
+
+  @IsTest
+  static void customerAccessWithoutAPointerIsNotBlamedOnASharingSet() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    Id cara = customer(account);
+    Id support = org.addRecord(Schema.Case.SObjectType, owner);
+    org.grantObject(cara, 'Case', 'profile Customer Community User', CRUD);
+    org.salesforceSays(cara, support, true, false, false);
+
+    RecordAccessExplanation explanation = explain(cara, support);
+
+    Assert.isTrue(hasReasonKind(level(explanation, 'Read').blockers, RecordAccessReason.NOT_FOUND), 'Generic');
+  }
+
+  // --- Restriction rules (ADR 018) -------------------------------------------------------------
+
+  /** An account shared with the viewer for reading, which Salesforce's verdict says they can read. */
+  private static Id sharedAccount() {
+    standardOrg();
+    Id account = org.addRecord(Schema.Account.SObjectType, owner);
+    org.share(account, viewer, 'Manual', RecordAccessLevels.READ);
+    org.salesforceSays(viewer, account, true, false, false);
+    return account;
+  }
+
+  @IsTest
+  static void restrictionRuleHidesARecordSalesforceCallsReadable() {
+    Id account = sharedAccount();
+    org.addRestrictionRule('Account', 'Own accounts only', 'OwnerId = $User.Id', false);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    RecordAccessExplanation.LevelVerdict read = level(explanation, 'Read');
+    Assert.isFalse(read.hasAccess, 'The rule hides the record, whatever UserRecordAccess says');
+    Assert.isTrue(read.hiddenByRestrictionRule, 'Flagged');
+    Assert.areEqual(RecordAccessExplanation.EXPLAINED, read.status, 'The rule explains it');
+    Assert.isTrue(
+      allText(read.blockers).contains('match OwnerId = $User.Id, and this one doesn\'t'),
+      allText(read.blockers)
+    );
+    Assert.isTrue(explanation.restrictionRulesChecked, 'Checked');
+    Assert.isTrue(String.join(explanation.notes, ' ').contains('ignores restriction rules'), 'Says why');
+  }
+
+  @IsTest
+  static void restrictionRuleLeavesAMatchingRecordVisible() {
+    Id account = sharedAccount();
+    org.addRestrictionRule('Account', 'Own accounts only', 'OwnerId = $User.Id', true);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    assertAllExplained(explanation);
+    Assert.isTrue(level(explanation, 'Read').hasAccess, 'Matches the filter');
+    Assert.isTrue(String.join(explanation.notes, ' ').contains('stays visible'), 'Notes the rule');
+  }
+
+  @IsTest
+  static void twoRestrictionRulesHideEveryRecord() {
+    Id account = sharedAccount();
+    org.addRestrictionRule('Account', 'Own accounts', 'OwnerId = $User.Id', true);
+    org.addRestrictionRule('Account', 'Big accounts', 'NumberOfEmployees > 100', true);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    Assert.isFalse(level(explanation, 'Read').hasAccess, 'Hidden although it matches both');
+    Assert.isTrue(allText(level(explanation, 'Read').blockers).contains('2 restriction rules apply'), 'Says why');
+  }
+
+  @IsTest
+  static void restrictionRuleThatCantBeCheckedIsReported() {
+    Id account = sharedAccount();
+    org.addRestrictionRule('Account', 'Odd rule', 'Mystery__c = 1', null);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    Assert.isTrue(level(explanation, 'Read').hasAccess, 'Not overridden on a guess');
+    Assert.isTrue(String.join(explanation.notes, ' ').contains('couldn\'t check this record'), 'Says so');
+  }
+
+  @IsTest
+  static void viewAllExemptsUsersFromRestrictionRules() {
+    Id account = sharedAccount();
+    org.grantObject(viewer, 'Account', 'permission set Auditor', new List<String>{ 'ViewAll' });
+    org.addRestrictionRule('Account', 'Own accounts only', 'OwnerId = $User.Id', false);
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    Assert.isTrue(level(explanation, 'Read').hasAccess, 'View All exempts the user');
+    Assert.isTrue(explanation.restrictionRulesChecked, 'Nothing left to check');
+  }
+
+  @IsTest
+  static void restrictionRulesAreUncheckedWhenTheyCantBeRead() {
+    Id account = sharedAccount();
+
+    RecordAccessExplanation explanation = explain(viewer, account);
+
+    Assert.isFalse(explanation.restrictionRulesChecked, 'No connection to the Tooling API');
+    Assert.isTrue(level(explanation, 'Read').hasAccess, 'Salesforce\'s verdict stands');
   }
 
   @IsTest

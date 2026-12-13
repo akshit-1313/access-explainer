@@ -5,7 +5,7 @@
 
 ## Context
 
-Retesting v0.2.1 in five client sandboxes found two objects whose access doesn't follow the general
+Retesting v0.2.1 in five real-world orgs found two objects whose access doesn't follow the general
 rules:
 
 - **Converted Leads.** An administrator with Modify All Data couldn't read or edit a converted Lead,

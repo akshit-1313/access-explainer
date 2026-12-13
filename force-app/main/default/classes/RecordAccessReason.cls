@@ -26,6 +26,9 @@ public inherited sharing class RecordAccessReason {
   public static final String SYSTEM_USER = 'SYSTEM_USER';
   public static final String CONVERTED_LEAD = 'CONVERTED_LEAD';
   public static final String MARKETING_USER = 'MARKETING_USER';
+  public static final String OWN_ACCOUNT = 'OWN_ACCOUNT';
+  public static final String RESTRICTION_RULE = 'RESTRICTION_RULE';
+  public static final String SHARING_SET_LIKELY = 'SHARING_SET_LIKELY';
 
   @AuraEnabled
   public String kind;
