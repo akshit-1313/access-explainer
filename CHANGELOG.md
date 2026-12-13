@@ -7,7 +7,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-The four gaps v0.2.2 listed as not explained yet, each measured in a scratch org with territories,
+## [0.3.0] - 2026-12-13
+
+Unlocked package version `04tNS000000exqzYAA`. The four gaps v0.2.2 listed as not explained yet, each measured in a scratch org with territories,
 Experience Cloud and restriction rules before it was built (ADRs 017 to 019).
 
 ### Added
@@ -182,6 +184,10 @@ The first released unlocked package version (`04tNS000000e5SPYAY`).
   90% coverage gate.
 - Architecture decision records 001 to 007.
 
-[Unreleased]: https://github.com/akshit-1313/access-explainer/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/akshit-1313/access-explainer/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/akshit-1313/access-explainer/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/akshit-1313/access-explainer/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/akshit-1313/access-explainer/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/akshit-1313/access-explainer/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/akshit-1313/access-explainer/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/akshit-1313/access-explainer/releases/tag/v0.1.0
