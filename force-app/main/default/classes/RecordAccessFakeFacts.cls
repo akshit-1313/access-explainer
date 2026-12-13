@@ -20,6 +20,12 @@ public class RecordAccessFakeFacts implements RecordAccessFacts {
   public Map<String, RecordAccessFactTypes.FieldPermissionFact> fieldPermissions = new Map<String, RecordAccessFactTypes.FieldPermissionFact>();
   public Map<String, RecordAccessFactTypes.SalesforceVerdict> verdicts = new Map<String, RecordAccessFactTypes.SalesforceVerdict>();
   public Map<String, RecordAccessFactTypes.SalesforceFieldVerdict> fieldVerdicts = new Map<String, RecordAccessFactTypes.SalesforceFieldVerdict>();
+  /** Members of groups, queues and territories (users or role groups), for "Grant Access Using Hierarchies". */
+  public Map<Id, List<RecordAccessFactTypes.PrincipalFact>> groupMembers = new Map<Id, List<RecordAccessFactTypes.PrincipalFact>>();
+  /** Record Id to the labels of its lookups, keyed by the Id each one points to. */
+  public Map<Id, Map<Id, String>> lookups = new Map<Id, Map<Id, String>>();
+  /** Restriction rules by object; null means the rules can't be read. */
+  public Map<String, List<RecordAccessFactTypes.RestrictionRuleFact>> restrictionRules;
 
   // --- Builders ------------------------------------------------------------------------------
 
@@ -73,6 +79,40 @@ public class RecordAccessFakeFacts implements RecordAccessFacts {
     principal.roleId = roleId;
     principals.put(groupId, principal);
     return groupId;
+  }
+
+  /** Makes a group pass its access up the role hierarchy, and adds a member to it. */
+  public void addBossesMember(Id groupId, Id memberId) {
+    principals.get(groupId).includesBosses = true;
+    if (!groupMembers.containsKey(groupId)) {
+      groupMembers.put(groupId, new List<RecordAccessFactTypes.PrincipalFact>());
+    }
+    groupMembers.get(groupId).add(principals.get(memberId));
+  }
+
+  public void addLookup(Id recordId, Id targetId, String label) {
+    if (!lookups.containsKey(recordId)) {
+      lookups.put(recordId, new Map<Id, String>());
+    }
+    lookups.get(recordId).put(targetId, label);
+  }
+
+  /** A restriction rule that applies to whoever is explained on the object. */
+  public void addRestrictionRule(String objectApiName, String label, String filter, Boolean recordMatches) {
+    if (restrictionRules == null) {
+      restrictionRules = new Map<String, List<RecordAccessFactTypes.RestrictionRuleFact>>();
+    }
+    if (!restrictionRules.containsKey(objectApiName)) {
+      restrictionRules.put(objectApiName, new List<RecordAccessFactTypes.RestrictionRuleFact>());
+    }
+    RecordAccessFactTypes.RestrictionRuleFact rule = new RecordAccessFactTypes.RestrictionRuleFact();
+    rule.label = label;
+    rule.recordFilter = filter;
+    rule.recordMatches = recordMatches;
+    if (recordMatches == null) {
+      rule.problem = 'the filter uses a field Access Explainer can\'t read.';
+    }
+    restrictionRules.get(objectApiName).add(rule);
   }
 
   public Id addRecord(Schema.SObjectType type, Id ownerId) {
@@ -210,6 +250,42 @@ public class RecordAccessFakeFacts implements RecordAccessFacts {
       }
     }
     return found;
+  }
+
+  public RecordAccessFactTypes.PrincipalFact findMemberInRoles(Id groupId, Set<Id> roleIds) {
+    if (!groupMembers.containsKey(groupId)) {
+      return null;
+    }
+    for (RecordAccessFactTypes.PrincipalFact member : groupMembers.get(groupId)) {
+      if (member.roleId != null && roleIds.contains(member.roleId)) {
+        return member;
+      }
+    }
+    return null;
+  }
+
+  public List<String> getLookupsTo(Id recordId, Set<Id> targetIds) {
+    List<String> labels = new List<String>();
+    if (lookups.containsKey(recordId)) {
+      for (Id target : lookups.get(recordId).keySet()) {
+        if (targetIds.contains(target)) {
+          labels.add(lookups.get(recordId).get(target));
+        }
+      }
+    }
+    return labels;
+  }
+
+  public List<RecordAccessFactTypes.RestrictionRuleFact> getRestrictionRules(
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.RecordFact record
+  ) {
+    if (restrictionRules == null) {
+      return null;
+    }
+    return restrictionRules.containsKey(record.objectApiName)
+      ? restrictionRules.get(record.objectApiName)
+      : new List<RecordAccessFactTypes.RestrictionRuleFact>();
   }
 
   public RecordAccessFactTypes.PermissionFact getPermissions(Id userId, String objectApiName) {

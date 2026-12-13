@@ -8,7 +8,7 @@
 ## Context
 
 v0.2.0 passed View All and Modify All on a parent's object down to the child for every kind of
-parent. Retesting v0.2.1 in five client sandboxes found two places where Salesforce
+parent. Retesting v0.2.1 in five real-world orgs found two places where Salesforce
 (`UserRecordAccess`) disagrees:
 
 - **Contacts controlled by their Account.** Users with Modify All, or View All, on Account and Read
@@ -30,7 +30,7 @@ parent. Retesting v0.2.1 in five client sandboxes found two places where Salesfo
 
 ## Consequences
 
-- Fewer reasons on Contacts and activities, and every one of the client-sandbox disagreements of
+- Fewer reasons on Contacts and activities, and every one of the real-world-org disagreements of
   this kind becomes explained.
 - If another parent relationship does pass these permissions down, the comparison shows it as an
   unexplained grant (ADR 001).

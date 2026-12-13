@@ -66,6 +66,25 @@ export default class AccessExplanationView extends LightningElement {
     return null;
   }
 
+  /**
+   * Notes from the engine, such as a restriction rule that hides the record. When restriction rules
+   * couldn't be read, says so wherever Salesforce allows access, because its verdict ignores them.
+   */
+  get notes() {
+    const texts = [...(this.explanation.notes || [])];
+    const anyAccess = (this.explanation.levels || []).some((level) => level.hasAccess);
+    if (this.explanation.restrictionRulesChecked === false && anyAccess) {
+      texts.push(
+        "Restriction rules weren't checked: reading them needs the Access_Explainer_Tooling named credential, and Salesforce's verdict ignores them."
+      );
+    }
+    return texts.map((text, index) => ({ key: `note-${index}`, text }));
+  }
+
+  get hasNotes() {
+    return this.notes.length > 0;
+  }
+
   get hasField() {
     return Boolean(this.explanation.field);
   }

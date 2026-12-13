@@ -35,6 +35,24 @@ public interface RecordAccessFacts {
   /** Users and groups named in share rows, by Id. */
   Map<Id, RecordAccessFactTypes.PrincipalFact> describePrincipals(Set<Id> userOrGroupIds);
 
+  /**
+   * A member of the group (a user, or a role group) whose role is one of roleIds, or null. Nested
+   * groups count; for a territory group, so do users assigned to the territories it covers.
+   */
+  RecordAccessFactTypes.PrincipalFact findMemberInRoles(Id groupId, Set<Id> roleIds);
+
+  /** Labels of the record's lookup fields whose value is one of targetIds. */
+  List<String> getLookupsTo(Id recordId, Set<Id> targetIds);
+
+  /**
+   * Active restriction rules that apply to the user on the record's object, each checked against
+   * the record; null when the org's restriction rules can't be read (ADR 018).
+   */
+  List<RecordAccessFactTypes.RestrictionRuleFact> getRestrictionRules(
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.RecordFact record
+  );
+
   RecordAccessFactTypes.PermissionFact getPermissions(Id userId, String objectApiName);
 
   RecordAccessFactTypes.FieldPermissionFact getFieldPermissions(Id userId, String objectApiName, String fieldApiName);

@@ -105,7 +105,7 @@ private class RecordAccessExplainerServiceTest {
     Assert.isTrue(RecordAccessExplainerService.SETUP_OBJECTS.contains('UserRole'), 'Roles are setup');
   }
 
-  // Found in a client sandbox: Reports and Dashboards got a made-up org-wide default and object
+  // Found in a real-world org: Reports and Dashboards got a made-up org-wide default and object
   // permission, marked as explained; Campaign Members were refused as "setup objects".
   @IsTest
   static void refusesWhatItDoesntExplainHonestly() {

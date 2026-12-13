@@ -1,8 +1,11 @@
 // Compares Access Explainer with Salesforce (UserRecordAccess, UserFieldAccess) for one demo
 // user and every demo record. scripts/demo/check-agreement.sh runs it for each demo user.
 String firstName = '{{FIRST_NAME}}';
-// One kind of record per run (Project, Milestone, Expense or Task) keeps each run under the SOQL limit.
+// One kind of record per run (Project, Milestone, Expense or Task), a page of records at a time,
+// keeps each run under the SOQL limit in orgs with more than the demo's records.
 String kind = '{{KIND}}';
+Integer page = {{PAGE}};
+Integer pageSize = 5;
 String suffix = '@' + UserInfo.getOrganizationId().toLowerCase() + '.access-explainer.demo';
 Id userId = firstName == 'ADMIN'
   ? UserInfo.getUserId()
@@ -32,7 +35,11 @@ if (kind == 'Task') {
     records.put(t.Id, 'Task: ' + t.Subject.removeStart('Demo - '));
   }
 }
-for (Id recordId : records.keySet()) {
+List<Id> ordered = new List<Id>(records.keySet());
+Integer first = page * pageSize;
+Integer last = Math.min(first + pageSize, ordered.size());
+for (Integer i = first; i < last; i++) {
+  Id recordId = ordered[i];
   Boolean isProject = recordId.getSObjectType() == Schema.Demo_Project__c.SObjectType;
   RecordAccessExplanation e = explainer.explain(userId, recordId, isProject ? 'Budget__c' : null);
   String access = '';
@@ -58,4 +65,4 @@ for (Id recordId : records.keySet()) {
   }
   System.debug('ROW~' + e.userName + '~' + records.get(recordId) + '~' + access + '~' + budget + '~' + (gaps.isEmpty() ? 'agrees' : String.join(gaps, ', ')));
 }
-System.debug('SUM~' + firstName + '~' + agreed + '~' + checked);
+System.debug('SUM~' + firstName + '~' + agreed + '~' + checked + '~' + (last < ordered.size()));

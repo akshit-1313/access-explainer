@@ -8,7 +8,9 @@ A free, open-source Salesforce tool that answers the question admins debug every
 and a record, optionally a field, and it shows whether the user can read, edit and delete it, and
 **every reason why**: ownership, the org-wide default, the role hierarchy, sharing rules, manual
 shares, queues, Account sharing, parent records, permission sets, profiles and field-level
-security. Ask it from a record page, from its own tab, or in plain English through Agentforce.
+security. Territories, groups that pass access up the role hierarchy, restriction rules and
+partner and customer users are covered too. Ask it from a record page, from its own tab, or in plain
+English through Agentforce.
 
 > [!NOTE]
 > **Status: v0.2.2 released** as an unlocked package. The API may still change before 1.0.
@@ -48,7 +50,7 @@ Rahul Demo   Task: prepare launch                R--            agrees  (his pro
 Agreement: 280 of 280 verdicts (record Read/Edit/Delete, and the Budget field on projects).
 ```
 
-Version 0.2.0 came out of testing 0.1 in five real production-copy sandboxes, where the comparison
+Version 0.2.0 came out of testing 0.1 in five real-world orgs, where the comparison
 flagged every place the engine was wrong: external users, activities, master-detail deletes,
 inactive users and more. Each fix has a scenario test and, where the demo can show it, a row above.
 
@@ -60,7 +62,7 @@ unexplained access for Automated Process users ([ADR 014](docs/adr/014-automated
 With 0.2.1 installed, `scripts/demo/check-standard.sh` agrees with Salesforce on **674 of 675**
 verdicts there; the one exception is listed under [Not explained yet](#not-explained-yet).
 
-Version 0.2.2 came out of a second round in the five client sandboxes, where 0.2.1 explained
+Version 0.2.2 came out of a second round in the five real-world orgs, where 0.2.1 explained
 1,620 of 1,638 user and record pairs (98.9%, up from 92.6% for 0.1.1). The 18 left came from four
 wrong or missing rules: View All and Modify All on Account passed to Contacts, Modify All on an
 activity's related object treated as opening editing
@@ -74,17 +76,19 @@ explaining an active namesake when asked about an inactive user by name, which 0
 Record access needs two layers to agree: **object permissions** (may this user read, edit or delete
 this kind of record at all?) and **sharing** (does this record reach them?).
 
-| Layer              | Explained in v0.2                                                                                                                                                                                        |
+| Layer              | Explained                                                                                                                                                                                                |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Object permissions | Read, Edit, Delete from the profile, permission sets and permission set groups; View All, Modify All                                                                                                     |
 | System permissions | View All Data, Modify All Data                                                                                                                                                                           |
-| Ownership          | Owner, queue owner (with how the user is in the queue); inactive users get no access; Salesforce's Automated Process users get full access                                                               |
+| Ownership          | Owner, queue owner (with how the user is in the queue), users above a queue member when the queue grants access up the hierarchy; inactive users get no access; Automated Process users get full access  |
 | Org-wide default   | Private, Public Read Only, Public Read/Write, Read/Write/Transfer, Full Access, Controlled by Parent; the external default for partner and customer users, none for guests                               |
-| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with                                                                                                                                  |
-| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories, Apex sharing reasons                                                                                                        |
-| Groups             | Public groups (nested), roles, roles and (internal) subordinates, queues, manager groups, All Internal Users, All Partner Users, All Customer Portal Users                                               |
+| Role hierarchy     | Above the owner; above a user, or a role, that a record was shared with; above a member of a group, queue or territory that passes access up the hierarchy (ADR 017)                                     |
+| Share rows         | Manual shares, sharing rules (criteria and owner based), teams, territories (manual and rule-based associations), Apex sharing reasons                                                                   |
+| Groups             | Public groups (nested), roles, roles and (internal) subordinates, queues, manager groups, territories and territories-and-below, All Internal Users, All Partner Users, All Customer Portal Users        |
 | Parent records     | Contacts controlled by their Account, Account sharing for Cases, Contacts and Opportunities; master-detail children (edit and delete through the master, View All and Modify All on the master's object) |
 | Activities         | Tasks and Events: read through the related record and person when the user can read every one of them; edit and delete as owner or above the owner                                                       |
+| Partner, customer  | Their own Account and Contact; a sharing set named as the likely cause when a lookup points to their Account or Contact (ADR 019)                                                                        |
+| Restriction rules  | Applied when the Tooling API is connected, because Salesforce's own verdict ignores them; two rules on one object hide every record; View All and Modify All Data exempt (ADR 018)                       |
 | Special cases      | Converted Leads (View and Edit Converted Leads); Campaigns, which only Marketing Users (a checkbox on the user record) may edit; Salesforce's Automated Process users                                    |
 | Fields             | Field-level security for one field, with the profiles and permission sets that grant read or edit, and the object permission it needs                                                                    |
 
@@ -120,6 +124,10 @@ org's sharing design, so give it to admins and support leads, not everyone.
   Einstein Agent licence can't take Access Explainer User). Tested live in a Developer Edition with
   Agentforce; the action definition is in `agent/`, and the setup and a real transcript are in
   [docs/agentforce.md](docs/agentforce.md).
+- **Restriction rules (optional):** Salesforce's own verdict ignores restriction rules, and only the
+  Tooling API can read them. Create a Named Credential called `Access_Explainer_Tooling` that points
+  at your org, and the engine applies them; without it, the explanation says they weren't checked.
+  See [docs/restriction-rules.md](docs/restriction-rules.md).
 - **Flow and Apex:** the same action works in Flow. From Apex:
 
   ```apex
@@ -145,11 +153,16 @@ See [ADR 003](docs/adr/003-analysis-in-system-mode-behind-a-custom-permission.md
 These show up as _"Salesforce allows this, but no reason was found"_ (or the reverse), never as a
 wrong reason:
 
-- How a territory assignment was made (territory share rows are named, not traced)
-- Restriction rules and scoping rules
-- Experience Cloud sharing sets and share groups
-- Public groups with _Grant Access Using Hierarchies_ (bosses of group members)
-- In one client sandbox, an administrator could edit two managed-package fields that field-level
+- Experience Cloud sharing sets: named as the likely cause when a lookup points to the user's own
+  Account or Contact, but never confirmed, because Salesforce doesn't let Apex read them
+  ([ADR 019](docs/adr/019-partner-and-customer-users.md)); share groups aren't read at all
+- Restriction rules, unless the Tooling API is connected
+  ([docs/restriction-rules.md](docs/restriction-rules.md)); scoping rules don't change access, so
+  there's nothing to explain
+- Tasks and Events that Salesforce shows to partner and customer users: none are credited through
+  their related records ([ADR 019](docs/adr/019-partner-and-customer-users.md))
+- Which territory assignment rule put an Account in a territory (the share row says a rule did)
+- In one real-world org, an administrator could edit two managed-package fields that field-level
   security gives them only Read on; the cause isn't known yet, and the field verdict shows the
   disagreement
 - Shared activities: a Task related to several contacts is read through its main contact (`WhoId`)
@@ -177,8 +190,9 @@ record they belong to), Campaign Members (their Campaign) and Price Books.
   `UserFieldAccess` is looked up by the field's `FieldDefinition` DurableId, because custom fields
   use Ids there ([ADR 005](docs/adr/005-field-ground-truth-by-durable-id.md)); Public Read/Write
   objects have no share rows, so ownership comes from `OwnerId`.
-- **Tests:** 65 Apex tests (a scenario matrix against an in-memory org, real-data agreement tests,
-  and security tests), 97% coverage; 17 Jest tests for the components.
+- **Tests:** 137 Apex tests (a scenario matrix against an in-memory org, real-data agreement tests,
+  restriction rules against real records, and security tests), 94% coverage; 21 Jest tests for the
+  components.
 - **CI:** Prettier, LWC Jest and Salesforce Code Analyzer on every push and pull request; Apex tests
   in a fresh scratch org behind a 90% coverage gate.
 - **Decisions:** [docs/adr](docs/adr/README.md).

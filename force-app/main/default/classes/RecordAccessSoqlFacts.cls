@@ -44,6 +44,12 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
   };
   /** Public groups can nest; Salesforce allows deep nesting, but real orgs rarely pass a few levels. */
   private static final Integer MAX_GROUP_NESTING = 10;
+  private static final Set<String> TERRITORY_GROUP_TYPES = new Set<String>{ 'Territory', 'TerritoryAndSubordinates' };
+  private static final Set<String> ROLE_MEMBER_GROUP_TYPES = new Set<String>{
+    'Role',
+    'RoleAndSubordinates',
+    'RoleAndSubordinatesInternal'
+  };
   private static final Integer MAX_MANAGER_DEPTH = 20;
 
   private Map<Id, RecordAccessFactTypes.RoleFact> roles;
@@ -54,10 +60,22 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
   private Map<Id, Map<Id, RecordAccessFactTypes.GroupFact>> groupsByUser = new Map<Id, Map<Id, RecordAccessFactTypes.GroupFact>>();
   private Map<Id, List<PermissionSetAssignment>> assignmentsByUser = new Map<Id, List<PermissionSetAssignment>>();
   private Map<String, RecordAccessFactTypes.PermissionFact> permissionsByUserAndObject = new Map<String, RecordAccessFactTypes.PermissionFact>();
+  /** Territories of the active territory model by Id, or an empty map when territories aren't in use. */
+  @TestVisible
+  private Map<Id, Territory> territories;
+  /** Tests (in orgs without territories) say which territories a user is assigned to. */
+  @TestVisible
+  private Set<Id> assignedTerritoriesOverride;
+  private RecordAccessRestrictionRules restrictionRules = new RecordAccessRestrictionRules();
+  /** findMemberInRoles answers by group and role set, because sharing rules reuse a few groups. */
+  private Map<String, RecordAccessFactTypes.PrincipalFact> memberInRolesCache = new Map<String, RecordAccessFactTypes.PrincipalFact>();
+  /** Users and groups named in shares, by Id: the same few groups recur across records. */
+  private Map<Id, RecordAccessFactTypes.PrincipalFact> principalCache = new Map<Id, RecordAccessFactTypes.PrincipalFact>();
+  private Map<Id, Group> groupRows = new Map<Id, Group>();
 
   public RecordAccessFactTypes.UserFact getUser(Id userId) {
     List<User> users = [
-      SELECT Id, Name, UserRoleId, IsActive, UserType, UserPermissionsMarketingUser
+      SELECT Id, Name, UserRoleId, IsActive, UserType, UserPermissionsMarketingUser, AccountId, ContactId
       FROM User
       WHERE Id = :userId
       WITH SYSTEM_MODE
@@ -73,6 +91,8 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
     fact.isActive = users[0].IsActive;
     fact.userType = users[0].UserType;
     fact.isMarketingUser = users[0].UserPermissionsMarketingUser;
+    fact.accountId = users[0].AccountId;
+    fact.contactId = users[0].ContactId;
     return fact;
   }
 
@@ -326,6 +346,11 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
       }
     }
 
+    // 3c. Territories: the user is in the territory group of each territory they're assigned to and of
+    // every territory below it, and in the "territory and subordinates" group of that territory and
+    // every territory above it (ADR 017).
+    addTerritoryGroups(user, found);
+
     // 4. Public groups that contain any group found so far, level by level.
     Set<Id> frontier = new Set<Id>(found.keySet());
     for (Integer depth = 0; depth < MAX_GROUP_NESTING && !frontier.isEmpty(); depth++) {
@@ -374,24 +399,40 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
   }
 
   public Map<Id, RecordAccessFactTypes.PrincipalFact> describePrincipals(Set<Id> userOrGroupIds) {
-    Map<Id, RecordAccessFactTypes.PrincipalFact> principals = new Map<Id, RecordAccessFactTypes.PrincipalFact>();
+    Map<Id, RecordAccessFactTypes.PrincipalFact> found = new Map<Id, RecordAccessFactTypes.PrincipalFact>();
     if (userOrGroupIds == null || userOrGroupIds.isEmpty()) {
-      return principals;
+      return found;
     }
-    for (User u : [SELECT Id, Name, UserRoleId FROM User WHERE Id IN :userOrGroupIds WITH SYSTEM_MODE]) {
-      RecordAccessFactTypes.PrincipalFact principal = new RecordAccessFactTypes.PrincipalFact();
-      principal.id = u.Id;
-      principal.label = u.Name;
-      principal.isGroup = false;
-      principal.roleId = u.UserRoleId;
-      principals.put(u.Id, principal);
+    Set<Id> userIds = new Set<Id>();
+    Set<Id> groupIds = new Set<Id>();
+    for (Id principalId : userOrGroupIds) {
+      if (principalCache.containsKey(principalId)) {
+        continue;
+      }
+      if (principalId.getSObjectType() == Schema.User.SObjectType) {
+        userIds.add(principalId);
+      } else {
+        groupIds.add(principalId);
+      }
+    }
+    Map<Id, RecordAccessFactTypes.PrincipalFact> principals = new Map<Id, RecordAccessFactTypes.PrincipalFact>();
+    List<User> users = userIds.isEmpty()
+      ? new List<User>()
+      : [SELECT Id, Name, UserRoleId FROM User WHERE Id IN :userIds WITH SYSTEM_MODE];
+    for (User u : users) {
+      principals.put(u.Id, userPrincipal(u.Id, u.Name, u.UserRoleId));
     }
     Map<Id, RecordAccessFactTypes.RoleFact> allRoles;
-    for (Group g : [SELECT Id, Name, Type, RelatedId FROM Group WHERE Id IN :userOrGroupIds WITH SYSTEM_MODE]) {
+    List<Group> groups = groupIds.isEmpty()
+      ? new List<Group>()
+      : [SELECT Id, Name, Type, RelatedId, DoesIncludeBosses FROM Group WHERE Id IN :groupIds WITH SYSTEM_MODE];
+    for (Group g : groups) {
+      groupRows.put(g.Id, g);
       RecordAccessFactTypes.PrincipalFact principal = new RecordAccessFactTypes.PrincipalFact();
       principal.id = g.Id;
       principal.isGroup = true;
       principal.groupType = g.Type;
+      principal.includesBosses = TERRITORY_GROUP_TYPES.contains(g.Type) || g.DoesIncludeBosses == true;
       String roleName;
       if (ROLE_GROUP_TYPES.contains(g.Type)) {
         allRoles = allRoles == null ? getRoles() : allRoles;
@@ -401,11 +442,162 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
       if (MANAGER_GROUP_TYPES.contains(g.Type)) {
         principal.relatedUserId = g.RelatedId;
       }
-      principal.label = groupLabel(g.Type, g.Name, roleName);
+      principal.label = TERRITORY_GROUP_TYPES.contains(g.Type)
+        ? territoryLabel(g.Type, g.RelatedId)
+        : groupLabel(g.Type, g.Name, roleName);
       principals.put(g.Id, principal);
     }
     nameManagerGroups(principals);
-    return principals;
+    principalCache.putAll(principals);
+    for (Id principalId : userOrGroupIds) {
+      if (principalCache.containsKey(principalId)) {
+        found.put(principalId, principalCache.get(principalId));
+      }
+    }
+    return found;
+  }
+
+  public RecordAccessFactTypes.PrincipalFact findMemberInRoles(Id groupId, Set<Id> roleIds) {
+    if (groupId == null || roleIds == null || roleIds.isEmpty()) {
+      return null;
+    }
+    // Keyed by the Ids themselves: a Set's hashCode() changes once it has been a SOQL bind variable.
+    List<String> sortedRoles = new List<String>();
+    for (Id roleId : roleIds) {
+      sortedRoles.add(roleId);
+    }
+    sortedRoles.sort();
+    String key = groupId + ':' + String.join(sortedRoles, ',');
+    if (!memberInRolesCache.containsKey(key)) {
+      memberInRolesCache.put(key, readMemberInRoles(groupId, roleIds));
+    }
+    return memberInRolesCache.get(key);
+  }
+
+  private RecordAccessFactTypes.PrincipalFact readMemberInRoles(Id groupId, Set<Id> roleIds) {
+    Group target = groupRows.get(groupId);
+    if (target == null) {
+      List<Group> groups = [SELECT Id, Type, RelatedId FROM Group WHERE Id = :groupId WITH SYSTEM_MODE LIMIT 1];
+      if (groups.isEmpty()) {
+        return null;
+      }
+      target = groups[0];
+    }
+    if (TERRITORY_GROUP_TYPES.contains(target.Type)) {
+      return findTerritoryMemberInRoles(target, roleIds);
+    }
+    // Public groups and queues: walk nested groups, collecting user members and role groups.
+    Set<Id> seen = new Set<Id>{ groupId };
+    Set<Id> frontier = new Set<Id>{ groupId };
+    Set<Id> userIds = new Set<Id>();
+    for (Integer depth = 0; depth < MAX_GROUP_NESTING && !frontier.isEmpty(); depth++) {
+      Set<Id> groupMembers = new Set<Id>();
+      for (GroupMember membership : [
+        SELECT UserOrGroupId
+        FROM GroupMember
+        WHERE GroupId IN :frontier
+        WITH SYSTEM_MODE
+        LIMIT 10000
+      ]) {
+        if (membership.UserOrGroupId.getSObjectType() == Schema.User.SObjectType) {
+          userIds.add(membership.UserOrGroupId);
+        } else if (!seen.contains(membership.UserOrGroupId)) {
+          groupMembers.add(membership.UserOrGroupId);
+        }
+      }
+      seen.addAll(groupMembers);
+      frontier = new Set<Id>();
+      for (Group member : [
+        SELECT Id, Type, RelatedId
+        FROM Group
+        WHERE Id IN :groupMembers
+        WITH SYSTEM_MODE
+      ]) {
+        if (ROLE_MEMBER_GROUP_TYPES.contains(member.Type)) {
+          if (roleIds.contains(member.RelatedId)) {
+            RecordAccessFactTypes.PrincipalFact principal = new RecordAccessFactTypes.PrincipalFact();
+            principal.id = member.Id;
+            principal.isGroup = true;
+            principal.groupType = member.Type;
+            principal.roleId = member.RelatedId;
+            Map<Id, RecordAccessFactTypes.RoleFact> allRoles = getRoles();
+            principal.label = groupLabel(
+              member.Type,
+              null,
+              allRoles.containsKey(member.RelatedId) ? allRoles.get(member.RelatedId).name : 'a role'
+            );
+            return principal;
+          }
+        } else {
+          frontier.add(member.Id);
+        }
+      }
+    }
+    for (User member : [
+      SELECT Id, Name, UserRoleId
+      FROM User
+      WHERE Id IN :userIds AND UserRoleId IN :roleIds AND IsActive = TRUE
+      WITH SYSTEM_MODE
+      LIMIT 1
+    ]) {
+      return userPrincipal(member.Id, member.Name, member.UserRoleId);
+    }
+    return null;
+  }
+
+  public List<String> getLookupsTo(Id recordId, Set<Id> targetIds) {
+    List<String> labels = new List<String>();
+    if (recordId == null || targetIds == null || targetIds.isEmpty()) {
+      return labels;
+    }
+    Set<Schema.SObjectType> targetTypes = new Set<Schema.SObjectType>();
+    for (Id target : targetIds) {
+      targetTypes.add(target.getSObjectType());
+    }
+    Schema.DescribeSObjectResult objectDescribe = recordId.getSObjectType().getDescribe();
+    Map<String, String> lookupLabels = new Map<String, String>();
+    for (Schema.SObjectField field : objectDescribe.fields.getMap().values()) {
+      Schema.DescribeFieldResult describe = field.getDescribe();
+      if (describe.getType() != Schema.DisplayType.REFERENCE || describe.getName() == 'Id') {
+        continue;
+      }
+      for (Schema.SObjectType referenced : describe.getReferenceTo()) {
+        if (targetTypes.contains(referenced)) {
+          lookupLabels.put(describe.getName(), describe.getLabel());
+        }
+      }
+    }
+    if (lookupLabels.isEmpty()) {
+      return labels;
+    }
+    // Field and object names come from the describe, never from input, and the Id is a bind variable.
+    String soql =
+      'SELECT ' +
+      String.escapeSingleQuotes(String.join(new List<String>(lookupLabels.keySet()), ', ')) +
+      ' FROM ' +
+      String.escapeSingleQuotes(objectDescribe.getName()) +
+      ' WHERE Id = :recordId LIMIT 1';
+    for (
+      SObject row : Database.queryWithBinds(
+        soql,
+        new Map<String, Object>{ 'recordId' => recordId },
+        AccessLevel.SYSTEM_MODE
+      )
+    ) {
+      for (String fieldName : lookupLabels.keySet()) {
+        if (targetIds.contains((Id) row.get(fieldName))) {
+          labels.add(lookupLabels.get(fieldName) + ' field');
+        }
+      }
+    }
+    return labels;
+  }
+
+  public List<RecordAccessFactTypes.RestrictionRuleFact> getRestrictionRules(
+    RecordAccessFactTypes.UserFact user,
+    RecordAccessFactTypes.RecordFact record
+  ) {
+    return restrictionRules.rulesFor(user.id, record.objectApiName, record.id);
   }
 
   public RecordAccessFactTypes.PermissionFact getPermissions(Id userId, String objectApiName) {
@@ -643,6 +835,182 @@ public without sharing class RecordAccessSoqlFacts implements RecordAccessFacts 
       );
     }
     return shares;
+  }
+
+  private static RecordAccessFactTypes.PrincipalFact userPrincipal(Id userId, String name, Id roleId) {
+    RecordAccessFactTypes.PrincipalFact principal = new RecordAccessFactTypes.PrincipalFact();
+    principal.id = userId;
+    principal.label = name;
+    principal.isGroup = false;
+    principal.roleId = roleId;
+    return principal;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Territories (Enterprise Territory Management). Read with dynamic SOQL, because the objects exist
+  // only in orgs where territories are turned on, and the package must install everywhere.
+
+  /** One territory of the active model. */
+  @TestVisible
+  private class Territory {
+    Id id;
+    String name;
+    Id parentId;
+
+    @TestVisible
+    Territory(Id id, String name, Id parentId) {
+      this.id = id;
+      this.name = name;
+      this.parentId = parentId;
+    }
+  }
+
+  /** Territories of the active model by Id; empty when territories aren't turned on or in use. */
+  private Map<Id, Territory> loadTerritories() {
+    if (territories == null) {
+      territories = new Map<Id, Territory>();
+      if (Schema.getGlobalDescribe().containsKey('userterritory2association')) {
+        for (
+          SObject row : Database.query(
+            'SELECT Id, Name, ParentTerritory2Id FROM Territory2 WHERE Territory2Model.State = \'Active\' LIMIT 50000',
+            AccessLevel.SYSTEM_MODE
+          )
+        ) {
+          territories.put(row.Id, new Territory(row.Id, (String) row.get('Name'), (Id) row.get('ParentTerritory2Id')));
+        }
+      }
+    }
+    return territories;
+  }
+
+  @TestVisible
+  private List<Id> territoryAndAncestors(Id territoryId) {
+    Map<Id, Territory> all = loadTerritories();
+    List<Id> chain = new List<Id>();
+    Id current = territoryId;
+    while (current != null && all.containsKey(current) && !chain.contains(current)) {
+      chain.add(current);
+      current = all.get(current).parentId;
+    }
+    return chain;
+  }
+
+  @TestVisible
+  private Set<Id> territoryAndDescendants(Id territoryId) {
+    Set<Id> found = new Set<Id>();
+    for (Id candidate : loadTerritories().keySet()) {
+      if (territoryAndAncestors(candidate).contains(territoryId)) {
+        found.add(candidate);
+      }
+    }
+    return found;
+  }
+
+  private String territoryName(Id territoryId) {
+    Map<Id, Territory> all = loadTerritories();
+    return all.containsKey(territoryId) ? all.get(territoryId).name : 'a territory';
+  }
+
+  @TestVisible
+  private String territoryLabel(String groupType, Id territoryId) {
+    return 'territory ' + territoryName(territoryId) + (groupType == 'TerritoryAndSubordinates' ? ' and below' : '');
+  }
+
+  @TestVisible
+  private void addTerritoryGroups(RecordAccessFactTypes.UserFact user, Map<Id, RecordAccessFactTypes.GroupFact> found) {
+    if (loadTerritories().isEmpty()) {
+      return;
+    }
+    Set<Id> assigned = assignedTerritoriesOverride != null ? assignedTerritoriesOverride : assignedTerritories(user.id);
+    if (assigned.isEmpty()) {
+      return;
+    }
+    // Territory Id to how the user reaches it, for the territory group and the "and below" group.
+    Map<Id, String> territoryVia = new Map<Id, String>();
+    Map<Id, String> andBelowVia = new Map<Id, String>();
+    for (Id territoryId : assigned) {
+      String name = territoryName(territoryId);
+      for (Id covered : territoryAndDescendants(territoryId)) {
+        if (!territoryVia.containsKey(covered) || covered == territoryId) {
+          territoryVia.put(
+            covered,
+            covered == territoryId
+              ? 'assigned to territory ' + name
+              : 'assigned to territory ' + name + ', which is above ' + territoryName(covered)
+          );
+        }
+      }
+      for (Id above : territoryAndAncestors(territoryId)) {
+        if (!andBelowVia.containsKey(above) || above == territoryId) {
+          andBelowVia.put(above, 'assigned to territory ' + name);
+        }
+      }
+    }
+    Set<Id> related = new Set<Id>(territoryVia.keySet());
+    related.addAll(andBelowVia.keySet());
+    for (Group territoryGroup : [
+      SELECT Id, Type, RelatedId
+      FROM Group
+      WHERE RelatedId IN :related AND Type IN :TERRITORY_GROUP_TYPES
+      WITH SYSTEM_MODE
+    ]) {
+      String via = territoryGroup.Type == 'Territory'
+        ? territoryVia.get(territoryGroup.RelatedId)
+        : andBelowVia.get(territoryGroup.RelatedId);
+      if (via != null) {
+        found.put(
+          territoryGroup.Id,
+          new RecordAccessFactTypes.GroupFact(
+            territoryGroup.Id,
+            territoryLabel(territoryGroup.Type, territoryGroup.RelatedId),
+            via
+          )
+        );
+      }
+    }
+  }
+
+  private Set<Id> assignedTerritories(Id userId) {
+    Set<Id> assigned = new Set<Id>();
+    Map<String, Object> binds = new Map<String, Object>{
+      'userId' => userId,
+      'territoryIds' => loadTerritories().keySet()
+    };
+    for (
+      SObject assignment : Database.queryWithBinds(
+        'SELECT Territory2Id FROM UserTerritory2Association WHERE UserId = :userId AND Territory2Id IN :territoryIds',
+        binds,
+        AccessLevel.SYSTEM_MODE
+      )
+    ) {
+      assigned.add((Id) assignment.get('Territory2Id'));
+    }
+    return assigned;
+  }
+
+  /** A user in one of roleIds who gets a territory group's access. */
+  private RecordAccessFactTypes.PrincipalFact findTerritoryMemberInRoles(Group territoryGroup, Set<Id> roleIds) {
+    if (loadTerritories().isEmpty()) {
+      return null;
+    }
+    // A territory's records reach users assigned to it and to every territory above it; the
+    // "and below" group holds users assigned to it and to every territory below it.
+    Set<Id> covering = territoryGroup.Type == 'Territory'
+      ? new Set<Id>(territoryAndAncestors(territoryGroup.RelatedId))
+      : territoryAndDescendants(territoryGroup.RelatedId);
+    Map<String, Object> binds = new Map<String, Object>{ 'territoryIds' => covering, 'roleIds' => roleIds };
+    for (
+      SObject assignment : Database.queryWithBinds(
+        'SELECT UserId, User.Name, User.UserRoleId FROM UserTerritory2Association ' +
+        'WHERE Territory2Id IN :territoryIds AND User.UserRoleId IN :roleIds AND User.IsActive = TRUE LIMIT 1',
+        binds,
+        AccessLevel.SYSTEM_MODE
+      )
+    ) {
+      SObject member = assignment.getSObject('User');
+      return userPrincipal((Id) assignment.get('UserId'), (String) member.get('Name'), (Id) member.get('UserRoleId'));
+    }
+    return null;
   }
 
   /** Manager groups are named after the user they're built around. */

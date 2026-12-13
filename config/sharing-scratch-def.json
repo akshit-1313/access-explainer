@@ -1,0 +1,16 @@
+{
+  "orgName": "access-explainer sharing",
+  "edition": "Developer",
+  "features": ["EnableSetPasswordInApi", "Communities", "Sites"],
+  "settings": {
+    "lightningExperienceSettings": {
+      "enableS1DesktopEnabled": true
+    },
+    "communitiesSettings": {
+      "enableNetworksEnabled": true
+    },
+    "territory2Settings": {
+      "enableTerritoryManagement2": true
+    }
+  }
+}

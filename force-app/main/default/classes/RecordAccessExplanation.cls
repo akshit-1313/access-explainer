@@ -43,6 +43,15 @@ public inherited sharing class RecordAccessExplanation {
   /** True when every level's reasons agree with Salesforce. */
   @AuraEnabled
   public Boolean fullyExplained;
+  /**
+   * False when the org's restriction rules couldn't be read. Salesforce's verdict ignores them, so
+   * a user it allows may still be unable to see the record (ADR 018).
+   */
+  @AuraEnabled
+  public Boolean restrictionRulesChecked = false;
+  /** Short notes for the reader, such as a restriction rule that applies but leaves the record visible. */
+  @AuraEnabled
+  public List<String> notes = new List<String>();
 
   public LevelVerdict level(String name) {
     for (LevelVerdict verdict : levels) {
@@ -57,9 +66,15 @@ public inherited sharing class RecordAccessExplanation {
   public class LevelVerdict {
     @AuraEnabled
     public String name;
-    /** Salesforce's verdict from UserRecordAccess. This is the answer shown to people. */
+    /**
+     * Salesforce's verdict from UserRecordAccess. This is the answer shown to people, except where a
+     * restriction rule hides the record, which UserRecordAccess doesn't apply (ADR 018).
+     */
     @AuraEnabled
     public Boolean hasAccess;
+    /** UserRecordAccess allowed this, but a restriction rule hides the record from the user. */
+    @AuraEnabled
+    public Boolean hiddenByRestrictionRule = false;
     /** What the engine's reasons add up to; differs from hasAccess only when status isn't EXPLAINED. */
     @AuraEnabled
     public Boolean engineHasAccess;

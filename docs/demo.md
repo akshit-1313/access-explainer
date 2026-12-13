@@ -127,3 +127,33 @@ of 280 on the demo objects in both. The one disagreement is still the Platform I
 This run is what found the Task rule in [ADR 013](adr/013-activities-need-every-related-record-readable.md):
 v0.2.0 agreed on 529 of 630 verdicts in the same Developer Edition, and every disagreement was a Task
 or Event read through a related record the user couldn't read, or an Automated Process user.
+
+## Territories, groups, restriction rules and Experience Cloud
+
+`config/sharing-scratch-def.json` builds a scratch org with territories and Experience Cloud turned
+on. On 2026-12-13, on top of the demo above, it held:
+
+- Account, Opportunity and Case defaults set to Private, internal and external
+- a territory model (North > North East), activated from Apex by setting `Territory2Model.State`
+  to `Activating`; Priya assigned to North East, Rahul to North; one Account in each territory
+- six public groups with and without _Grant Access Using Hierarchies_, nested both ways and with
+  the rep role as a member, each given Edit on a project of Maya's
+- a Customer Community user on an Account, and a sharing set giving Edit on Cases whose Account is
+  the user's Account
+- restriction rules on Demo Project for Priya and Rahul, and a scoping rule for Rahul
+
+Results with this version:
+
+| Check                                                                                                                | Agreement  |
+| -------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `check-agreement.sh` (demo objects, including the group experiments)                                                 | 400 of 400 |
+| `check-standard.sh` (every active user, including the customer user)                                                 | 671 of 672 |
+| Restriction rules: the engine's Read verdict against what each demo user could query (as that user, in an Apex test) | 44 of 44   |
+
+The one standard-object disagreement is still the Platform Integration User. The restriction rules
+were read with the Salesforce CLI and handed to the engine through
+`RecordAccessRestrictionRules.definitionsOverride`, because the org had no `Access_Explainer_Tooling`
+Named Credential. The original demo org still agrees on 280 of 280 and 615 of 616.
+
+The customer user's two Cases stay unexplained by design: the engine names the sharing set as the
+likely cause but can't read it to confirm (ADR 019).
