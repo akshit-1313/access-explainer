@@ -56,4 +56,5 @@ except a note that restriction rules weren't checked.
   Modify All Data.
 - Scripts that read rules another way (for example with the Salesforce CLI) can hand them in through
   `RecordAccessRestrictionRules.definitionsOverride`. That is how the behaviour was checked against
-  each user's real visibility: 44 of 44 user and record pairs.
+  each user's real visibility: 44 of 44 user and record pairs. On 2026-12-14 the same check ran through a
+  real `Access_Explainer_Tooling` Named Credential, with the engine reading the rules itself: 44 of 44.

@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/restriction-rules.md`: the Named Credential setup, tested end to end in a scratch org (44 of
+  44 user and record pairs through the live connection), with the steps that worked and two that
+  didn't.
+
 ## [0.3.0] - 2026-12-13
 
 Unlocked package version `04tNS000000exqzYAA`. The four gaps v0.2.2 listed as not explained yet, each measured in a scratch org with territories,
